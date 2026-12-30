@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>考场工作台</title>
+<style>
+:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--acc:var(--acc-dark)}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px;transition:background .3s,color .3s;background:var(--grad-light);background-attachment:fixed;display:flex;flex-direction:column;gap:12px}
+@media(prefers-color-scheme:dark){body{background:var(--grad-dark);background-attachment:fixed}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+::-webkit-scrollbar{height:8px;width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.glass{background:color-mix(in srgb,var(--card) 52%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
+header{position:relative;border-radius:22px;padding:10px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;animation:fadeUp .3s ease both}
+header::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
+header>*{position:relative}
+h1{font-size:20px;letter-spacing:.02em;white-space:nowrap}
+nav{display:flex;gap:8px;flex:1;overflow-x:auto;padding:2px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+.tab{cursor:pointer;font:inherit;font-size:13.5px;min-height:38px;padding:0 16px;border-radius:999px;color:var(--ink);white-space:nowrap;
+background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+border:1px solid color-mix(in srgb,#fff 40%,transparent);
+box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
+transition:border-color .15s,background .15s,color .15s,transform .1s}
+.tab:hover{border-color:var(--acc);color:var(--acc)}
+.tab:active{transform:scale(.98)}
+.tab.on{background:var(--acc);border-color:transparent;color:#fff;font-weight:700}
+.tab.on:hover{color:#fff;filter:brightness(1.07)}
+.actions{display:flex;gap:8px;align-items:center}
+.iconbtn{cursor:pointer;font:inherit;font-size:13px;min-height:38px;padding:0 14px;border-radius:999px;color:var(--mute);white-space:nowrap;
+background:color-mix(in srgb,var(--card) 45%,transparent);border:1px solid color-mix(in srgb,#fff 40%,transparent);
+box-shadow:inset 0 1px 1px rgba(255,255,255,.7),0 3px 10px rgba(20,50,45,.10);transition:border-color .15s,color .15s}
+.iconbtn:hover{border-color:var(--acc);color:var(--acc)}
+.swatches{display:flex;gap:8px;align-items:center}
+.swatch{width:30px;height:30px;flex:0 0 30px;border-radius:50%;border:1px solid rgba(255,255,255,.65);cursor:pointer;padding:0;box-shadow:inset 0 1px 2px rgba(255,255,255,.8),inset 0 -2px 4px rgba(0,0,0,.15),0 2px 6px rgba(20,50,45,.2);transition:transform .15s,box-shadow .15s}
+.swatch:hover{transform:scale(1.15)}
+.swatch.on{box-shadow:0 0 0 2px var(--card),0 0 0 4.5px var(--acc),inset 0 1px 2px rgba(255,255,255,.8),0 2px 6px rgba(20,50,45,.25)}
+input.swatch{appearance:none;-webkit-appearance:none;background:conic-gradient(#f66,#fc3,#6c6,#39c,#96c,#f66);overflow:hidden}
+input.swatch::-webkit-color-swatch-wrapper{padding:0}
+input.swatch::-webkit-color-swatch{border:0;border-radius:50%;opacity:0}
+input.swatch::-moz-color-swatch{border:0;border-radius:50%;opacity:0}
+main{flex:1;min-height:0;position:relative;border-radius:22px;overflow:hidden;animation:fadeUp .35s ease both}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:transparent}
+iframe.on{display:block}
+.loading{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--mute);font-size:14px;pointer-events:none}
+.loading.show{display:flex}
+@media(max-width:700px){body{padding:8px;gap:8px}h1{font-size:17px}.tab{padding:0 12px;font-size:13px}}
+</style>
+<script>
+(function(){try{
+var t=JSON.parse(localStorage.getItem('paiban-theme')||'null');if(!t)return;
+var r=document.documentElement.style;
+if(t.accLight)r.setProperty('--acc-light',t.accLight);
+if(t.accDark)r.setProperty('--acc-dark',t.accDark);
+if(t.accLight)r.setProperty('--lg-fill',t.accLight);
+if(t.gradLight)r.setProperty('--grad-light',t.gradLight);
+if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
+}catch(e){}})();
+</script>
+</head>
+<body>
+<header class="glass">
+  <h1>考场工作台</h1>
+  <nav id="tabs" role="tablist" aria-label="工具切换"></nav>
+  <div class="actions">
+    <button type="button" class="iconbtn" id="btnOpen" title="在新窗口打开当前工具">新窗口打开</button>
+    <div class="swatches" id="swatches" title="主题色"></div>
+  </div>
+</header>
+<main class="glass" id="stage">
+  <div class="loading" id="loading">加载中…</div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var TOOLS = [
+    {id:'iam',       label:'口语照片重命名', title:'雅思口语照片批量重命名', src:'tools/iam.html'},
+    {id:'checklist', label:'自查表填充',     title:'雅思自查表批量填充工具', src:'tools/ielts-checklist.html'},
+    {id:'idp',       label:'IDP 座位表',     title:'IDP 雅思桌签 → 座位表生成器', src:'tools/idp.html'},
+    {id:'hsk',       label:'HSK 桌签',       title:'HSK 考生桌签生成器', src:'tools/hsk.html'},
+    {id:'clock',     label:'北京时间',       title:'北京时间 - 精准授时', src:'tools/clock.html'}
+  ];
+  var THEMES = [
+    {id:'teal',name:'青绿',accLight:'#0f766e',accDark:'#2dd4bf',sw:'#14b8a6',
+     gradLight:'linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%)',
+     gradDark:'linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)'},
+    {id:'blue',name:'蓝',accLight:'#2563eb',accDark:'#60a5fa',sw:'#3b82f6',
+     gradLight:'linear-gradient(135deg,#c3d6f2 0%,#dbe7f7 40%,#e8edf2 75%,#eef0f2 100%)',
+     gradDark:'linear-gradient(135deg,#101c2c 0%,#16263c 45%,#1b2733 80%,#1e2930 100%)'},
+    {id:'purple',name:'紫',accLight:'#7c3aed',accDark:'#a78bfa',sw:'#8b5cf6',
+     gradLight:'linear-gradient(135deg,#d3c8f0 0%,#e4ddf5 40%,#ede9f0 75%,#f0eeec 100%)',
+     gradDark:'linear-gradient(135deg,#1a1626 0%,#241d38 45%,#28222e 80%,#2a262c 100%)'},
+    {id:'pink',name:'粉',accLight:'#db2777',accDark:'#f472b6',sw:'#ec4899',
+     gradLight:'linear-gradient(135deg,#f0c9da 0%,#f6dde8 40%,#f3ecec 75%,#f2efec 100%)',
+     gradDark:'linear-gradient(135deg,#26161e 0%,#36202c 45%,#2e222c 80%,#2c262a 100%)'},
+    {id:'orange',name:'橙',accLight:'#ea580c',accDark:'#fb923c',sw:'#f97316',
+     gradLight:'linear-gradient(135deg,#f2d7bc 0%,#f6e6d2 40%,#f1eee4 75%,#eef0ea 100%)',
+     gradDark:'linear-gradient(135deg,#261a10 0%,#38261a 45%,#2e2822 80%,#282a26 100%)'},
+    {id:'gray',name:'灰',accLight:'#4b5563',accDark:'#9ca3af',sw:'#6b7280',
+     gradLight:'linear-gradient(135deg,#ccd3d8 0%,#e0e5e8 40%,#ebecea 75%,#efefed 100%)',
+     gradDark:'linear-gradient(135deg,#171b1f 0%,#21282d 45%,#24282c 80%,#272a2c 100%)'}
+  ];
+  function customTheme(c){return {id:'custom',name:'自定义',accLight:c,accDark:c,sw:c,
+    gradLight:'linear-gradient(135deg,color-mix(in srgb,'+c+' 26%,#fff) 0%,color-mix(in srgb,'+c+' 13%,#fff) 42%,#eef0ec 78%,color-mix(in srgb,'+c+' 10%,#f2f2ee) 100%)',
+    gradDark:'linear-gradient(135deg,color-mix(in srgb,'+c+' 20%,#101216) 0%,color-mix(in srgb,'+c+' 11%,#14161c) 48%,#20242a 80%,#232629 100%)'};}
+
+  var tabsBox = document.getElementById('tabs');
+  var stage = document.getElementById('stage');
+  var loading = document.getElementById('loading');
+  var frames = {};   // id -> iframe（懒加载，加载后保留，切换不丢状态）
+  var current = null;
+  var savedTheme = null;
+  try { savedTheme = JSON.parse(localStorage.getItem('paiban-theme') || 'null'); } catch (e) {}
+  var currentTheme = savedTheme || THEMES[0];
+
+  function applyThemeToDoc(doc, t) {
+    try {
+      var r = doc.documentElement.style;
+      r.setProperty('--acc-light', t.accLight); r.setProperty('--acc-dark', t.accDark);
+      r.setProperty('--lg-fill', t.accLight);
+      r.setProperty('--grad-light', t.gradLight); r.setProperty('--grad-dark', t.gradDark);
+    } catch (e) {}
+  }
+  function applyTheme(t) {
+    currentTheme = t;
+    applyThemeToDoc(document, t);
+    try { localStorage.setItem('paiban-theme', JSON.stringify(t)); } catch (e) {}
+    Object.keys(frames).forEach(function (id) {
+      var f = frames[id];
+      if (f.contentDocument) applyThemeToDoc(f.contentDocument, t);
+    });
+    document.querySelectorAll('#swatches .swatch').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.id === t.id);
+    });
+  }
+
+  function activate(id, pushHash) {
+    var tool = TOOLS.filter(function (t) { return t.id === id; })[0] || TOOLS[0];
+    current = tool;
+    tabsBox.querySelectorAll('.tab').forEach(function (el) {
+      var on = el.dataset.id === tool.id;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on) el.scrollIntoView({block:'nearest', inline:'nearest'});
+    });
+    Object.keys(frames).forEach(function (k) { frames[k].classList.toggle('on', k === tool.id); });
+    if (!frames[tool.id]) {
+      loading.classList.add('show');
+      var f = document.createElement('iframe');
+      f.title = tool.title;
+      f.className = 'on';
+      f.setAttribute('allow', 'fullscreen');
+      f.addEventListener('load', function () {
+        loading.classList.remove('show');
+        if (f.contentDocument) applyThemeToDoc(f.contentDocument, currentTheme);
+      });
+      f.src = tool.src;
+      frames[tool.id] = f;
+      stage.appendChild(f);
+    } else {
+      loading.classList.remove('show');
+    }
+    document.title = tool.title + " · 考场工作台";
+    try { localStorage.setItem('tools-last-tab', tool.id); } catch (e) {}
+    if (pushHash && location.hash !== '#' + tool.id) {
+      history.replaceState(null, '', '#' + tool.id);
+    }
+  }
+
+  TOOLS.forEach(function (tool) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'tab'; b.dataset.id = tool.id;
+    b.textContent = tool.label; b.title = tool.title;
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', function () { activate(tool.id, true); });
+    tabsBox.appendChild(b);
+  });
+
+  document.getElementById('btnOpen').addEventListener('click', function () {
+    if (current) window.open(current.src, '_blank');
+  });
+
+  var swBox = document.getElementById('swatches');
+  THEMES.forEach(function (t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch' + (t.id === currentTheme.id ? ' on' : '');
+    b.dataset.id = t.id; b.style.background = t.sw;
+    b.title = t.name; b.setAttribute('aria-label', '主题色' + t.name);
+    b.addEventListener('click', function () { applyTheme(t); });
+    swBox.appendChild(b);
+  });
+  var picker = document.createElement('input');
+  picker.type = 'color';
+  picker.className = 'swatch' + (currentTheme.id === 'custom' ? ' on' : '');
+  picker.dataset.id = 'custom'; picker.title = '自定义主题色';
+  picker.setAttribute('aria-label', '自定义主题色');
+  if (currentTheme.id === 'custom' && currentTheme.accLight) picker.value = currentTheme.accLight;
+  picker.addEventListener('input', function () { applyTheme(customTheme(picker.value)); });
+  swBox.appendChild(picker);
+
+  window.addEventListener('hashchange', function () {
+    var id = location.hash.replace('#', '');
+    if (id && (!current || id !== current.id)) activate(id, false);
+  });
+
+  var start = location.hash.replace('#', '');
+  if (!TOOLS.some(function (t) { return t.id === start; })) {
+    try { start = localStorage.getItem('tools-last-tab') || ''; } catch (e) { start = ''; }
+  }
+  activate(start, true);
+})();
+</script>
+</body>
+</html>
