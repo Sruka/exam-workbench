@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>北京时间 - 精准授时</title>
+    <style>
+        /* 使用 CSS 变量统一控制时间字体大小 */
+        :root {
+            --time-font-size: 96px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #ffffff;
+            font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
+            color: #1a1a1a;
+            user-select: none;
+            transition: background 0.3s, color 0.3s;
+            overflow-x: auto; 
+        }
+
+        /* 深色模式基础样式 */
+        body.dark-mode { 
+            background-color: #0b0f19; 
+            color: #ffffff; 
+        }
+
+        .container { 
+            text-align: center; 
+            padding: 20px; 
+            transition: all 0.3s; 
+            min-width: min-content; 
+        }
+
+        .title {
+            font-size: 28px;
+            font-weight: 500;
+            color: #1a1a1a;
+            margin-bottom: 20px;
+            letter-spacing: 1px;
+            transition: color 0.3s;
+        }
+        body.dark-mode .title { color: #e0e0e0; }
+
+        .time-display {
+            display: inline-flex;
+            align-items: baseline;
+            justify-content: center;
+            background-color: #f0f2ff;
+            border-radius: 100px;
+            padding: 20px 48px;
+            font-size: var(--time-font-size);
+            font-weight: 600;
+            color: #0c1421;
+            line-height: 1;
+            letter-spacing: 4px;
+            font-variant-numeric: tabular-nums;
+            margin-bottom: 24px;
+            transition: font-size 0.1s ease-out, background 0.3s, color 0.3s;
+        }
+        
+        /* 深色模式下的时间胶囊 */
+        body.dark-mode .time-display { 
+            background-color: #162038; 
+            color: #ffffff; 
+        }
+
+        /* 去掉底色状态（优先级最高） */
+        .time-display.no-bg { 
+            background-color: transparent !important; 
+            padding: 20px 0; /* 去掉底色后取消左右内边距，更清爽 */
+        }
+
+        .time-display .millisecond {
+            color: #5b7cf0;
+            font-weight: 400;
+            font-size: 0.45em; 
+            margin-left: 4px;
+            letter-spacing: 1px;
+        }
+        .time-display .millisecond.hidden { display: none; }
+
+        .date-display { 
+            font-size: 22px; 
+            color: #4a4a4a; 
+            margin-bottom: 12px; 
+            transition: color 0.3s;
+        }
+        body.dark-mode .date-display { color: #aab4c8; }
+
+        .timezone-display { 
+            font-size: 16px; 
+            color: #999999; 
+            margin-bottom: 24px; 
+            letter-spacing: 1px; 
+            transition: color 0.3s;
+        }
+        body.dark-mode .timezone-display { color: #6b7a99; }
+
+        /* 控制栏 */
+        .controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-wrap: wrap; /* 允许换行防止按钮过多挤压 */
+            gap: 8px;
+            font-size: 14px;
+            color: #888888;
+            margin-bottom: 16px;
+        }
+
+        .pill-btn {
+            padding: 6px 18px;
+            border-radius: 20px;
+            border: 1px solid #e0e0e0;
+            background-color: #ffffff;
+            color: #555555;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .pill-btn:hover { border-color: #5b7cf0; color: #5b7cf0; }
+        .pill-btn.active {
+            background-color: #ffffff;
+            border-color: #5b7cf0;
+            color: #5b7cf0;
+            font-weight: 500;
+        }
+
+        /* 深色模式下的按钮适配 */
+        body.dark-mode .pill-btn {
+            background-color: transparent;
+            border-color: #333;
+            color: #aaa;
+        }
+        body.dark-mode .pill-btn:hover { border-color: #5b7cf0; color: #5b7cf0; }
+        body.dark-mode .pill-btn.active { border-color: #5b7cf0; color: #5b7cf0; }
+
+        /* 按钮间的分割线 */
+        .divider {
+            width: 1px;
+            height: 16px;
+            background-color: #e0e0e0;
+            margin: 0 4px;
+        }
+        body.dark-mode .divider { background-color: #333; }
+
+        /* 字体大小调节滑块 */
+        .slider-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+            color: #888888;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 180px;
+            height: 4px;
+            background: #e0e0e0;
+            border-radius: 2px;
+            outline: none;
+            transition: background 0.3s;
+        }
+        body.dark-mode input[type="range"] { background: #333; }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #5b7cf0;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(91, 124, 240, 0.3);
+            transition: transform 0.1s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+
+        .status-bar { margin-top: 24px; font-size: 12px; color: #bbbbbb; min-height: 18px; }
+
+        .sync-status {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #52c41a;
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+        .sync-status.syncing { background-color: #faad14; animation: blink 1s infinite; }
+        .sync-status.error { background-color: #ff4d4f; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            :root { --time-font-size: 56px; }
+            .time-display { padding: 16px 24px; letter-spacing: 2px; }
+            .time-display.no-bg { padding: 16px 0; }
+            .title { font-size: 22px; }
+            .date-display { font-size: 18px; }
+            .divider { display: none; } /* 移动端隐藏分割线以节省空间 */
+        }
+    </style>
+<script>
+(function(){try{
+var t=JSON.parse(localStorage.getItem('paiban-theme')||'null');if(!t)return;
+var r=document.documentElement.style;
+if(t.accLight)r.setProperty('--acc-light',t.accLight);
+if(t.accDark)r.setProperty('--acc-dark',t.accDark);
+if(t.accLight)r.setProperty('--lg-fill',t.accLight);
+if(t.gradLight)r.setProperty('--grad-light',t.gradLight);
+if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
+}catch(e){}})();
+</script>
+
+<style id="unified-ui">
+/* 与排班日历统一的液态玻璃风格（覆盖层，不改各工具功能逻辑） */
+:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--muted:#667b77;--line:#c9d5d2;--we:#f2f6f5;
+--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;
+--green:var(--acc);--green-dark:var(--acc);--blue:var(--acc);--blue-dark:var(--acc);
+--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);
+--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--muted:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}}
+body{color:var(--ink)!important;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif!important;
+background:var(--grad-light)!important;background-attachment:fixed!important;transition:background .3s,color .3s}
+@media(prefers-color-scheme:dark){body{background:var(--grad-dark)!important;background-attachment:fixed!important}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+::-webkit-scrollbar{height:8px;width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+header h1,.title{font-size:28px!important;letter-spacing:.02em;color:var(--ink)!important}
+@media(max-width:700px){header h1{font-size:22px!important}}
+header p{color:var(--mute)!important}
+.card{position:relative;border-radius:22px!important;animation:fadeUp .35s ease both;
+background:color-mix(in srgb,var(--card) 52%,transparent)!important;
+backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+border:1px solid color-mix(in srgb,#fff 45%,transparent)!important;
+box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)!important}
+.card h2,.col-title{color:var(--ink)!important}
+.dropzone,.drop-zone{border:2px dashed color-mix(in srgb,var(--acc) 45%,transparent)!important;border-radius:18px!important;
+background:color-mix(in srgb,var(--card) 38%,transparent)!important;transition:border-color .15s,background .15s}
+.dropzone:hover,.dropzone.over,.drop-zone:hover,.drop-zone.over{border-color:var(--acc)!important;background:color-mix(in srgb,var(--acc) 14%,transparent)!important}
+.dropzone.loaded,.drop-zone.loaded,.dropzone.builtin{border-color:#22c55e!important;background:color-mix(in srgb,#22c55e 12%,transparent)!important}
+.dropzone .s,.drop-hint,.hint,.file-name,.empty,.empty-tip,.folder-path,.note{color:var(--mute)!important}
+.file-name.ok,.drop-file.ok{color:var(--acc)!important}
+.btn,.file-btn,.pill-btn{border-radius:999px!important;font-family:inherit;cursor:pointer;
+background:color-mix(in srgb,var(--card) 45%,transparent);color:var(--ink);
+backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+border:1px solid color-mix(in srgb,#fff 40%,transparent);
+box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
+transition:border-color .15s,background .15s,color .15s,transform .1s,opacity .15s}
+.btn{min-height:38px}
+.btn:hover:not(:disabled),.file-btn:hover,.pill-btn:hover{border-color:var(--acc)!important;color:var(--acc)!important}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn-primary{background:var(--acc)!important;border-color:transparent!important;color:#fff!important;font-weight:700}
+.btn-primary:hover:not(:disabled){color:#fff!important;filter:brightness(1.07)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.pill-btn.active{border-color:var(--acc)!important;color:var(--acc)!important;font-weight:700}
+.nav-btn{background:color-mix(in srgb,var(--card) 55%,transparent)!important;border:1px solid color-mix(in srgb,#fff 45%,transparent)!important;color:var(--ink)!important}
+.nav-btn:hover{border-color:var(--acc)!important;color:var(--acc)!important}
+input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file]),select,textarea{color:var(--ink)!important;outline:none;
+background:color-mix(in srgb,var(--card) 45%,transparent)!important;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+border:1px solid color-mix(in srgb,#fff 40%,transparent)!important;border-radius:999px;
+box-shadow:inset 0 1px 1px rgba(255,255,255,.7),0 3px 10px rgba(20,50,45,.08);transition:border-color .15s,box-shadow .15s}
+textarea{border-radius:16px!important}
+input:hover,select:hover,textarea:hover{border-color:var(--acc)!important}
+input:focus,select:focus,textarea:focus{border-color:var(--acc)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 30%,transparent)!important}
+input[type=checkbox]{accent-color:var(--acc)}
+input[type=range]{background:color-mix(in srgb,var(--ink) 18%,transparent)!important}
+input[type=range]::-webkit-slider-thumb{background:var(--acc)!important;box-shadow:0 2px 6px color-mix(in srgb,var(--acc) 45%,transparent)!important}
+.badge{background:color-mix(in srgb,var(--acc) 18%,transparent)!important;color:var(--acc)!important;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
+.badge.gray{background:color-mix(in srgb,var(--card) 45%,transparent)!important;color:var(--mute)!important}
+.table-wrap{border-radius:16px!important;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent)!important;background:color-mix(in srgb,var(--card) 38%,transparent)!important}
+thead th{background:color-mix(in srgb,var(--card) 72%,transparent)!important;backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);color:var(--ink)!important;border-bottom:1px solid color-mix(in srgb,var(--ink) 12%,transparent)!important}
+tbody td{border-bottom:1px solid color-mix(in srgb,var(--ink) 8%,transparent)!important}
+tbody tr:hover{background:color-mix(in srgb,var(--card) 45%,transparent)!important}
+td.new-name{color:var(--acc)!important;font-weight:600}
+.status,.status-bar{color:var(--mute)}
+.status-bar{border-radius:16px}
+.stats{color:var(--mute)!important}.stats b{color:var(--ink)!important}
+.preview-stage{border-radius:16px!important;border:1px dashed color-mix(in srgb,var(--ink) 22%,transparent)!important}
+.busy-box{background:color-mix(in srgb,var(--card) 78%,transparent)!important;backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-radius:20px!important;color:var(--ink)!important;border:1px solid color-mix(in srgb,#fff 45%,transparent)}
+/* 北京时间工具 */
+.time-display{background:color-mix(in srgb,var(--card) 52%,transparent)!important;color:var(--ink)!important;
+backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+border:1px solid color-mix(in srgb,#fff 45%,transparent);
+box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
+.time-display.no-bg{background:transparent!important;border-color:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.controls,.date-display,.timezone-display{color:var(--mute)!important}
+body.dark-mode{background:var(--grad-dark)!important;background-attachment:fixed!important;color:#e3efec!important}
+body.dark-mode .title{color:#e3efec!important}
+body.dark-mode .time-display{background:color-mix(in srgb,#192322 52%,transparent)!important;color:#e3efec!important}
+body.dark-mode .time-display.no-bg{background:transparent!important}
+body.dark-mode .pill-btn{background:color-mix(in srgb,#192322 45%,transparent)!important;color:#cfe0dc!important;border-color:rgba(255,255,255,.25)!important}
+body.dark-mode .pill-btn:hover,body.dark-mode .pill-btn.active{border-color:var(--acc-dark)!important;color:var(--acc-dark)!important}
+@media print{body{background:#fff!important}.card{box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none}}
+</style>
+</head>
+<body>
+    <div class="container" id="main-container">
+        <div class="title">北京时间 (CST)</div>
+        
+        <div class="time-display" id="time-box">
+            <span id="time-hms">--:--:--</span><span class="millisecond" id="time-ms">.000</span>
+        </div>
+        
+        <div class="date-display" id="date-display">加载中...</div>
+        <div class="timezone-display">UTC+8 中国标准时间</div>
+        
+        <div class="controls">
+            <span>精度：</span>
+            <div class="pill-btn" id="btn-sec">精确到秒</div>
+            <div class="pill-btn active" id="btn-ms">精确到毫秒</div>
+            
+            <div class="divider"></div>
+            
+            <div class="pill-btn" id="btn-theme">深色模式</div>
+            <div class="pill-btn" id="btn-nobg">去掉底色</div>
+            
+            <div class="divider"></div>
+            
+            <div class="pill-btn" id="btn-fs">全屏显示</div>
+        </div>
+
+        <div class="slider-container">
+            <span>字体大小</span>
+            <input type="range" id="font-slider" min="40" max="360" value="96">
+        </div>
+        
+        <div class="status-bar" id="status-hint">
+            <span class="sync-status" id="sync-dot"></span>
+            <span id="status-text">正在同步网络授时...</span>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            // ==================== 核心配置 ====================
+            const TIME_APIS = [
+                {
+                    name: 'Time.Now API',
+                    url: 'https://time.now/developer/api/time?timezone=Asia/Shanghai',
+                    parser: (data) => new Date(data.datetime)
+                },
+                {
+                    name: 'TimeAPI.io',
+                    url: 'https://timeapi.io/api/time/current/zone?timezone=Asia/Shanghai',
+                    parser: (data) => new Date(data.dateTime)
+                },
+                {
+                    name: 'WorldTimeAPI',
+                    url: 'https://worldtimeapi.org/api/timezone/Asia/Shanghai',
+                    parser: (data) => new Date(data.datetime)
+                }
+            ];
+
+            // ==================== 状态变量 ====================
+            let timeOffset = 0;
+            let isSyncing = false;
+            let syncTimer = null;
+            let displayTimer = null;
+            let showMs = true;
+
+            // ==================== DOM 元素 ====================
+            const elHms = document.getElementById('time-hms');
+            const elMs = document.getElementById('time-ms');
+            const elDate = document.getElementById('date-display');
+            const elSyncDot = document.getElementById('sync-dot');
+            const elStatusText = document.getElementById('status-text');
+            const elTimeBox = document.getElementById('time-box');
+            
+            const btnSec = document.getElementById('btn-sec');
+            const btnMs = document.getElementById('btn-ms');
+            const btnFs = document.getElementById('btn-fs');
+            const btnTheme = document.getElementById('btn-theme');
+            const btnNoBg = document.getElementById('btn-nobg');
+            const fontSlider = document.getElementById('font-slider');
+
+            // ==================== 工具函数 ====================
+            function pad(n, len = 2) {
+                return String(n).padStart(len, '0');
+            }
+
+            function setSyncStatus(state, message) {
+                elSyncDot.className = 'sync-status' + (state ? ' ' + state : '');
+                elStatusText.textContent = message;
+            }
+
+            // ==================== 字体大小调节 ====================
+            if (window.innerWidth <= 768) {
+                fontSlider.value = 56;
+            } else {
+                fontSlider.value = 96;
+            }
+
+            fontSlider.addEventListener('input', (e) => {
+                const size = e.target.value;
+                document.documentElement.style.setProperty('--time-font-size', size + 'px');
+            });
+
+            // ==================== 外观交互逻辑 ====================
+            
+            // 1. 深色/浅色模式切换
+            btnTheme.addEventListener('click', () => {
+                document.body.classList.toggle('dark-mode');
+                if (document.body.classList.contains('dark-mode')) {
+                    btnTheme.textContent = '浅色模式';
+                } else {
+                    btnTheme.textContent = '深色模式';
+                }
+            });
+
+            // 2. 去掉/恢复底色
+            btnNoBg.addEventListener('click', () => {
+                elTimeBox.classList.toggle('no-bg');
+                btnNoBg.classList.toggle('active');
+                if (elTimeBox.classList.contains('no-bg')) {
+                    btnNoBg.textContent = '恢复底色';
+                } else {
+                    btnNoBg.textContent = '去掉底色';
+                }
+            });
+
+            // 3. 全屏切换（纯全屏，不再自动改变颜色）
+            btnFs.addEventListener('click', () => {
+                const doc = document.documentElement;
+                if (!document.fullscreenElement) {
+                    if (doc.requestFullscreen) {
+                        doc.requestFullscreen().catch(err => console.warn(`全屏请求失败: ${err.message}`));
+                    } else if (doc.webkitRequestFullscreen) {
+                        doc.webkitRequestFullscreen();
+                    }
+                } else {
+                    if (document.exitFullscreen) {
+                        document.exitFullscreen();
+                    } else if (document.webkitExitFullscreen) {
+                        document.webkitExitFullscreen();
+                    }
+                }
+            });
+
+            // ==================== 网络授时 ====================
+            async function syncNetworkTime() {
+                if (isSyncing) return;
+                isSyncing = true;
+                setSyncStatus('syncing', '正在同步网络授时...');
+
+                for (let i = 0; i < TIME_APIS.length; i++) {
+                    const api = TIME_APIS[i];
+                    try {
+                        const start = Date.now();
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 4000);
+
+                        const response = await fetch(api.url, {
+                            cache: 'no-store',
+                            signal: controller.signal,
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        clearTimeout(timeoutId);
+
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        
+                        const data = await response.json();
+                        const serverDate = api.parser(data);
+                        if (!serverDate || isNaN(serverDate.getTime())) throw new Error('时间解析无效');
+                        
+                        const end = Date.now();
+                        const roundTrip = end - start;
+                        const latency = roundTrip / 2;
+                        
+                        const estimatedRealTime = serverDate.getTime() + latency;
+                        timeOffset = estimatedRealTime - end;
+
+                        setSyncStatus('', `已校准 · ${api.name}`);
+                        console.log(`[授时成功] ${api.name}，延迟 ${Math.round(latency)}ms`);
+                        
+                        isSyncing = false;
+                        return;
+                    } catch (err) {
+                        console.warn(`[授时失败] ${api.name}:`, err.message);
+                    }
+                }
+
+                setSyncStatus('error', '所有授时节点均失败，暂用本地时钟');
+                isSyncing = false;
+            }
+
+            // ==================== 界面刷新 ====================
+            function updateDisplay() {
+                const now = new Date(Date.now() + timeOffset);
+
+                const year = now.getFullYear();
+                const month = now.getMonth() + 1;
+                const day = now.getDate();
+                const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+                elDate.textContent = `${year}年${pad(month)}月${pad(day)}日 ${weekdays[now.getDay()]}`;
+
+                elHms.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+                if (showMs) {
+                    elMs.textContent = `.${pad(now.getMilliseconds(), 3)}`;
+                }
+            }
+
+            // ==================== 精度切换 ====================
+            btnSec.addEventListener('click', () => {
+                showMs = false;
+                elMs.classList.add('hidden');
+                btnSec.classList.add('active');
+                btnMs.classList.remove('active');
+            });
+
+            btnMs.addEventListener('click', () => {
+                showMs = true;
+                elMs.classList.remove('hidden');
+                btnMs.classList.add('active');
+                btnSec.classList.remove('active');
+            });
+
+            // ==================== 启动与同步 ====================
+            function start() {
+                updateDisplay();
+                displayTimer = setInterval(updateDisplay, 40);
+                syncNetworkTime();
+                syncTimer = setInterval(syncNetworkTime, 30 * 60 * 1000);
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) syncNetworkTime();
+            });
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', start);
+            } else {
+                start();
+            }
+        })();
+    </script>
+</body>
+</html>

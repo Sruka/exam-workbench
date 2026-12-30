@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>口语照片批量重命名</title>
+<style>
+  /* 与排班日历（schedule-web）统一的液态玻璃风格：同一套变量、渐变、主题色 */
+  :root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--we:#f2f6f5;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+  @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--we:#1f2c2a;--acc:var(--acc-dark)}}
+  *{box-sizing:border-box;margin:0}
+  body{color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px;transition:background .3s,color .3s;background:var(--grad-light);background-attachment:fixed;min-height:100vh;-webkit-font-smoothing:antialiased}
+  @media(prefers-color-scheme:dark){body{background:var(--grad-dark);background-attachment:fixed}}
+  :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  ::-webkit-scrollbar{height:8px;width:8px}
+  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+  .app{max-width:1120px;margin:0 auto;padding:6px 2px 48px}
+  header{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:6px 4px 12px;animation:fadeUp .3s ease both}
+  header .titles{flex:1;min-width:240px}
+  header h1{font-size:28px;letter-spacing:.02em;margin-bottom:4px}
+  header p{color:var(--mute);font-size:13px}
+  @media(max-width:700px){header h1{font-size:22px}}
+
+  /* 主题色（与排班页共用 paiban-theme，同一域名下自动同步） */
+  .swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:8px}
+  .swatch{width:30px;height:30px;flex:0 0 30px;border-radius:50%;border:1px solid rgba(255,255,255,.65);cursor:pointer;padding:0;box-shadow:inset 0 1px 2px rgba(255,255,255,.8),inset 0 -2px 4px rgba(0,0,0,.15),0 2px 6px rgba(20,50,45,.2);transition:transform .15s,box-shadow .15s}
+  .swatch:hover{transform:scale(1.15)}
+  .swatch.on{box-shadow:0 0 0 2px var(--card),0 0 0 4.5px var(--acc),inset 0 1px 2px rgba(255,255,255,.8),0 2px 6px rgba(20,50,45,.25)}
+  input.swatch{appearance:none;-webkit-appearance:none;background:conic-gradient(#f66,#fc3,#6c6,#39c,#96c,#f66);overflow:hidden}
+  input.swatch::-webkit-color-swatch-wrapper{padding:0}
+  input.swatch::-webkit-color-swatch{border:0;border-radius:50%;opacity:0}
+  input.swatch::-moz-color-swatch{border:0;border-radius:50%;opacity:0}
+
+  /* 玻璃面板（同排班页 .panel） */
+  .card{position:relative;padding:14px;border-radius:22px;margin-bottom:12px;animation:fadeUp .35s ease both;
+    background:color-mix(in srgb,var(--card) 52%,transparent);
+    backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+    border:1px solid color-mix(in srgb,#fff 45%,transparent);
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
+  .card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
+  .card>*{position:relative}
+
+  /* 拖拽区 */
+  .drop-zone{border:2px dashed color-mix(in srgb,var(--acc) 45%,transparent);cursor:pointer;padding:0;transition:border-color .15s,background .15s}
+  .drop-zone:hover{border-color:var(--acc)}
+  .drop-zone.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
+  .drop-zone.loaded{border-color:#22c55e;background:color-mix(in srgb,#22c55e 12%,transparent)}
+  .drop-inner{text-align:center;padding:26px 16px}
+  .drop-icon{font-size:30px;line-height:1;margin-bottom:8px}
+  .drop-title{font-size:15px;font-weight:600;margin-bottom:6px}
+  .drop-hint{font-size:12.5px;color:var(--mute)}
+  .drop-sub{font-size:12.5px;color:#16a34a;margin-top:8px;font-weight:600}
+  @media(prefers-color-scheme:dark){.drop-sub{color:#4ade80}}
+
+  .drag-overlay{position:fixed;inset:0;z-index:999;display:none;align-items:center;justify-content:center;
+    background:color-mix(in srgb,var(--acc) 14%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    border:4px dashed var(--acc);color:var(--acc);font-size:20px;font-weight:700;pointer-events:none;text-align:center;padding:24px}
+  .drag-overlay.show{display:flex}
+
+  /* 文件夹栏 */
+  .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .folder-path{font-size:13px;color:var(--mute);flex:1;min-width:180px;word-break:break-all}
+  .badge{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc);font-size:12px;font-weight:700;
+    padding:4px 12px;border-radius:999px;white-space:nowrap;border:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
+  .badge.gray{background:color-mix(in srgb,var(--card) 45%,transparent);color:var(--mute);border-color:color-mix(in srgb,#fff 40%,transparent)}
+  .default-dir{margin-top:10px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--ink) 16%,transparent);
+    font-size:12.5px;color:var(--mute);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .default-dir code{background:color-mix(in srgb,var(--card) 55%,transparent);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--ink);
+    font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace}
+  .link-btn{border:none;background:none;color:var(--acc);cursor:pointer;font-size:12.5px;font-family:inherit;padding:2px 4px;text-decoration:underline}
+  .link-btn:disabled{color:var(--mute);cursor:not-allowed}
+
+  /* 主体两栏 */
+  .main-grid{display:grid;grid-template-columns:250px 1fr;gap:12px}
+  @media(max-width:780px){.main-grid{grid-template-columns:1fr}}
+  .col-title{display:block;font-size:14px;font-weight:600;margin-bottom:8px}
+  textarea{width:100%;height:340px;resize:vertical;color:var(--ink);outline:none;
+    background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+    border:1px solid color-mix(in srgb,#fff 40%,transparent);border-radius:16px;padding:10px 12px;
+    font-size:13px;line-height:1.7;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
+    transition:border-color .15s,box-shadow .15s}
+  textarea:hover{border-color:var(--acc)}
+  textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 30%,transparent)}
+  .table-wrap{height:340px;overflow:auto;border-radius:16px;
+    border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);
+    background:color-mix(in srgb,var(--card) 38%,transparent);
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 4px 16px rgba(20,50,45,.08)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{position:sticky;top:0;z-index:1;text-align:left;padding:9px 12px;font-weight:600;white-space:nowrap;
+    background:color-mix(in srgb,var(--card) 72%,transparent);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);
+    border-bottom:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+  tbody td{padding:7px 12px;border-bottom:1px solid color-mix(in srgb,var(--ink) 8%,transparent);word-break:break-all;vertical-align:top}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:color-mix(in srgb,var(--card) 45%,transparent)}
+  td.new-name{color:var(--acc);font-weight:600}
+  .empty-tip{padding:40px 16px;text-align:center;color:var(--mute);font-size:13px}
+
+  /* 按钮（同排班页：胶囊玻璃、统一 38px 高） */
+  .btn{cursor:pointer;font:inherit;font-size:13.5px;min-height:38px;padding:0 18px;border-radius:999px;color:var(--ink);
+    background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
+    border:1px solid color-mix(in srgb,#fff 40%,transparent);
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
+    transition:border-color .15s,background .15s,box-shadow .15s,transform .1s,opacity .15s}
+  .btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
+  .btn:active:not(:disabled){transform:scale(.98)}
+  .btn-primary{background:var(--acc);border-color:transparent;color:#fff;font-weight:700}
+  .btn-primary:hover:not(:disabled){color:#fff;filter:brightness(1.07)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap}
+
+  /* 状态栏与统计 */
+  .status-bar{display:flex;align-items:flex-start;gap:8px;font-size:13px;padding:11px 14px;border-radius:16px;line-height:1.6;white-space:pre-wrap;
+    background:color-mix(in srgb,var(--card) 52%,transparent);backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);
+    border:1px solid color-mix(in srgb,#fff 45%,transparent);color:var(--mute);
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 4px 16px rgba(20,50,45,.10);animation:fadeUp .35s ease both}
+  .status-bar.ok{background:color-mix(in srgb,#22c55e 14%,transparent);border-color:color-mix(in srgb,#22c55e 45%,transparent);color:#15803d}
+  .status-bar.warn{background:color-mix(in srgb,#f59e0b 16%,transparent);border-color:color-mix(in srgb,#f59e0b 50%,transparent);color:#b45309}
+  .status-bar.error{background:color-mix(in srgb,#ef4444 14%,transparent);border-color:color-mix(in srgb,#ef4444 45%,transparent);color:#b91c1c}
+  @media(prefers-color-scheme:dark){.status-bar.ok{color:#4ade80}.status-bar.warn{color:#fbbf24}.status-bar.error{color:#f87171}}
+  .stats{display:flex;gap:20px;flex-wrap:wrap;font-size:12.5px;color:var(--mute);margin-top:12px;padding-top:12px;border-top:1px dashed color-mix(in srgb,var(--ink) 16%,transparent)}
+  .stats b{color:var(--ink);font-weight:600}
+</style>
+<script>
+(function(){try{
+var t=JSON.parse(localStorage.getItem('paiban-theme')||'null');if(!t)return;
+var r=document.documentElement.style;
+if(t.accLight)r.setProperty('--acc-light',t.accLight);
+if(t.accDark)r.setProperty('--acc-dark',t.accDark);
+if(t.accLight)r.setProperty('--lg-fill',t.accLight);
+if(t.gradLight)r.setProperty('--grad-light',t.gradLight);
+if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
+}catch(e){}})();
+</script>
+</head>
+<body>
+<div class="drag-overlay" id="dragOverlay">松开鼠标 → 添加时间表 PDF / 图片 / 图片文件夹</div>
+
+<div class="app">
+
+  <header>
+    <div class="titles">
+      <h1>口语照片批量重命名</h1>
+      <p>拖入时间表 PDF（可拖到页面任意位置）→ 填入照片序号 → 一键重命名</p>
+    </div>
+  </header>
+
+  <!-- 拖拽区 -->
+  <div class="card drop-zone" id="dropZone">
+    <div class="drop-inner">
+      <div class="drop-icon">📄</div>
+      <div class="drop-title">把【口语考试时间表.pdf】拖到页面任意位置</div>
+      <div class="drop-hint">也可点击此区域选择 PDF 文件 · 同时支持拖入图片或整个图片文件夹</div>
+      <div class="drop-sub" id="pdfStatus" style="display:none"></div>
+    </div>
+  </div>
+  <input type="file" id="pdfInput" accept=".pdf,application/pdf" hidden>
+  <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+
+  <!-- 文件夹栏 -->
+  <div class="card">
+    <div class="row">
+      <button class="btn" id="btnPickFolder">选择图片文件夹</button>
+      <button class="btn" id="btnRestore" hidden>继续使用上次的文件夹</button>
+      <span class="folder-path" id="folderPath">未选择文件夹</span>
+      <span class="badge gray" id="fileCount">0 张图片</span>
+    </div>
+    <div class="default-dir">
+      <span>默认目录：<code id="defaultDirPath">/home/woosoon/Desktop/pictures</code></span>
+      <button class="link-btn" id="btnResetDir" hidden>忘记上次的文件夹</button>
+      <span id="dirTip">（浏览器只能由你亲自选一次，选定后会自动记住，下次打开自动载入）</span>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <div class="card main-grid">
+    <div>
+      <label class="col-title" for="seqText">序号列表（一行一个数字）</label>
+      <textarea id="seqText" spellcheck="false" placeholder="例如：&#10;1&#10;3&#10;5&#10;8"></textarea>
+    </div>
+    <div>
+      <label class="col-title">预览配对：原图 → 重命名后</label>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width:45%">原始文件名</th><th>新文件名（考生号 姓名）</th></tr>
+          </thead>
+          <tbody id="previewBody">
+            <tr><td colspan="2"><div class="empty-tip">还没有配对数据</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 操作 -->
+  <div class="card">
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btnPreview" disabled>解析序号并刷新预览</button>
+      <button class="btn" id="btnRename" disabled>执行批量重命名</button>
+    </div>
+    <div class="stats" id="stats">
+      <span>图片总数：<b id="sFiles">0</b></span>
+      <span>PDF 提取考生：<b id="sNames">0</b></span>
+      <span>输入序号行数：<b id="sSeq">0</b></span>
+      <span>有效配对条目：<b id="sPairs">0</b></span>
+    </div>
+  </div>
+
+  <!-- 状态 -->
+  <div class="status-bar" id="statusBar">就绪</div>
+
+</div>
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     常量与状态
+     ============================================================ */
+  const IMG_EXT = new Set([
+    '.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp', '.tif', '.tiff', '.heic'
+  ]);
+  // 默认图片文件夹（首次选择时把浏览器定位到这里，选定后自动记住）
+  const DEFAULT_DIR = '/home/woosoon/Desktop/pictures';
+  // IndexedDB 里保存目录句柄的键名
+  const HANDLE_KEY = 'lastDir';
+
+  const state = {
+    dirHandle: null,    // FileSystemDirectoryHandle（支持原地重命名）
+    lastHandle: null,   // 上次用过的文件夹句柄
+    files: [],          // [{ name, file, handle }]
+    names: [],          // [{ num, name }]
+    seq: [],            // 照片序号
+    pairs: []           // [{ oldName, newName }]
+  };
+
+  const $ = id => document.getElementById(id);
+
+  const dropZone    = $('dropZone');
+  const dragOverlay = $('dragOverlay');
+  const pdfInput    = $('pdfInput');
+  const folderInput = $('folderInput');
+  const pdfStatus   = $('pdfStatus');
+  const folderPath  = $('folderPath');
+  const fileCount   = $('fileCount');
+  const btnRestore  = $('btnRestore');
+  const btnResetDir = $('btnResetDir');
+  const dirTip      = $('dirTip');
+  const seqText     = $('seqText');
+  const previewBody = $('previewBody');
+  const btnPreview  = $('btnPreview');
+  const btnRename   = $('btnRename');
+  const statusBar   = $('statusBar');
+
+  /* ============================================================
+     通用工具
+     ============================================================ */
+  function isImage(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 && IMG_EXT.has(name.slice(i).toLowerCase());
+  }
+  function isPdf(name) { return /\.pdf$/i.test(name); }
+  function getExt(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(i) : '';
+  }
+  function extractNumber(s) {
+    const m = String(s).match(/\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+  function setStatus(msg, type) {
+    statusBar.className = 'status-bar' + (type ? ' ' + type : '');
+    statusBar.textContent = msg;
+  }
+  function downloadBlob(blob, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+  }
+
+  /* ============================================================
+     记住文件夹（IndexedDB 存目录句柄）
+     ============================================================ */
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('iam-photo-rename', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbSet(key, value) {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch (err) {
+      console.warn('保存文件夹句柄失败：', err);
+    }
+  }
+  async function idbGet(key) {
+    try {
+      const db = await openIdb();
+      const v = await new Promise((resolve, reject) => {
+        const tx = db.transaction('kv', 'readonly');
+        const r = tx.objectStore('kv').get(key);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      db.close();
+      return v;
+    } catch (err) {
+      console.warn('读取文件夹句柄失败：', err);
+      return null;
+    }
+  }
+  async function idbDel(key) {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch (err) { /* ignore */ }
+  }
+
+  /* ============================================================
+     PDF / ZIP 依赖：多来源回退加载（避免单点 CDN 失败）
+     ============================================================ */
+  const PDF_LIB_URLS = [
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+    'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js'
+  ];
+  const ZIP_LIB_URLS = [
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+    'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+    'https://unpkg.com/jszip@3.10.1/dist/jszip.min.js'
+  ];
+
+  const scriptCache = new Map();
+  function loadScript(url) {
+    if (scriptCache.has(url)) return scriptCache.get(url);
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      s.onload = () => resolve(url);
+      s.onerror = () => reject(new Error('无法加载 ' + url));
+      document.head.appendChild(s);
+    });
+    scriptCache.set(url, p);
+    return p;
+  }
+
+  async function loadFirstAvailable(urls, ready) {
+    if (ready()) return true;
+    for (const url of urls) {
+      try {
+        await loadScript(url);
+        if (ready()) return url;
+      } catch (err) {
+        console.warn(err.message);
+      }
+    }
+    return false;
+  }
+
+  let pdfLibPromise = null;
+  function ensurePdfLib() {
+    if (!pdfLibPromise) {
+      pdfLibPromise = (async () => {
+        const url = await loadFirstAvailable(
+          PDF_LIB_URLS, () => typeof window.pdfjsLib !== 'undefined'
+        );
+        if (!url) throw new Error('PDF 解析库加载失败（网络不可用），请联网后刷新页面');
+        await setupPdfWorker(url);
+        return true;
+      })().catch(err => { pdfLibPromise = null; throw err; });
+    }
+    return pdfLibPromise;
+  }
+
+  // 预取 worker 并转成 blob URL：避免 file:// 页面跨域创建 Worker 失败
+  async function setupPdfWorker(libUrl) {
+    const workerUrl = libUrl.replace(/pdf\.min\.js$/, 'pdf.worker.min.js');
+    try {
+      const resp = await fetch(workerUrl, { mode: 'cors', cache: 'force-cache' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const code = await resp.text();
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    } catch (err) {
+      console.warn('worker 预取失败，改用远程 worker：', err);
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+    }
+  }
+
+  /* ============================================================
+     PDF 文本 → 考生名单（支持中文名 / 英文名）
+     ============================================================ */
+  const HEADER_WORDS = new Set([
+    'name', 'candidate', 'number', 'appointment', 'time', 'test', 'date', 'type',
+    'centre', 'center', 'location', 'ielts', 'idp', 'speaking', 'applications',
+    'found', 'nationality', 'gender', 'dob', 'passport'
+  ]);
+
+  function hasCjk(s) { return /[\u3400-\u4dbf\u4e00-\u9fff]/.test(s); }
+
+  function normalizeName(s) {
+    let t = String(s || '')
+      .replace(/[\u200b-\u200f\ufeff]/g, '')
+      .replace(/[|｜]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (hasCjk(t)) t = t.replace(/\s+/g, '');
+    return t;
+  }
+
+  function isNameLike(s) {
+    const t = String(s || '').trim();
+    if (!t || t.length > 40) return false;
+    if (/\d/.test(t)) return false;
+    if (/[\/\\:;,，；（）()@#$%&*+=<>\[\]{}]/.test(t)) return false;
+    if (hasCjk(t)) return true;
+    const words = t.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length && words.every(w => HEADER_WORDS.has(w))) return false;
+    return /[A-Za-z]/.test(t) && /[A-Za-z]{2}/.test(t);
+  }
+
+  /** 把一页的 text items 按纵坐标聚成 / 行 */
+  function itemsToLines(items) {
+    const lines = [];
+    const TOL = 4;
+    for (const it of items) {
+      const str = it && it.str;
+      if (!str || !str.trim()) continue;
+      const tr = it.transform || [1, 0, 0, 1, 0, 0];
+      const x = tr[4];
+      const y = tr[5];
+      let target = null;
+      let best = Infinity;
+      for (const line of lines) {
+        const d = Math.abs(line.y - y);
+        if (d <= TOL && d < best) { target = line; best = d; }
+      }
+      if (!target) { target = { y: y, items: [] }; lines.push(target); }
+      target.items.push({ x: x, str: str });
+    }
+    lines.sort((a, b) => b.y - a.y);
+    return lines.map(line => ({
+      y: line.y,
+      text: line.items.sort((a, b) => a.x - b.x).map(i => i.str).join(' ')
+    }));
+  }
+
+  const NUM_TOKEN = /^\d{6,9}$/;
+
+  /** 从一行里解析出 { num, name }，中文名与英文名都支持 */
+  function pickFromLine(text) {
+    const toks = String(text).split(/[\s|｜]+/).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      let num = null;
+      let nameToks = [];
+      if (NUM_TOKEN.test(toks[i])) {
+        num = toks[i];
+        nameToks = toks.slice(0, i);
+      } else {
+        const m = toks[i].match(/^([^\d]*?)(\d{6,9})$/);  // 「沈依洁555718」
+        if (m) {
+          num = m[2];
+          nameToks = toks.slice(0, i);
+          if (m[1].trim()) nameToks.push(m[1]);
+        }
+      }
+      if (!num) continue;
+      if (!nameToks.length) {
+        // 少数模板把姓名放在考生号右侧
+        for (let j = i + 1; j < toks.length && nameToks.length < 3; j++) {
+          if (!isNameLike(toks[j])) break;
+          nameToks.push(toks[j]);
+        }
+      }
+      const name = normalizeName(nameToks.join(' '));
+      if (!isNameLike(name)) continue;
+      return { num: num, name: name };
+    }
+    return null;
+  }
+
+  function extractCandidates(lines) {
+    const out = [];
+    const seen = new Set();
+    for (const line of lines) {
+      const hit = pickFromLine(line.text);
+      if (!hit || seen.has(hit.num)) continue;
+      seen.add(hit.num);
+      out.push(hit);
+    }
+    return out;
+  }
+
+  /** 兜底：整段文本用正则扫一遍 */
+  function fallbackExtract(text) {
+    const out = [];
+    const seen = new Set();
+    const re = /([A-Za-z][A-Za-z\s.'\-]{1,30}|[\u3400-\u4dbf\u4e00-\u9fff]{2,12})\s*\|?\s*(\d{6,9})/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const name = normalizeName(m[1]);
+      const num = m[2];
+      if (!isNameLike(name) || seen.has(num)) continue;
+      seen.add(num);
+      out.push({ num: num, name: name });
+    }
+    return out;
+  }
+
+  async function extractNamesFromPdf(arrayBuffer) {
+    await ensurePdfLib();
+    const doc = await window.pdfjsLib.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      isEvalSupported: false,
+      useSystemFonts: true
+    }).promise;
+
+    const lines = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      lines.push.apply(lines, itemsToLines(content.items));
+    }
+    try { doc.destroy(); } catch (e) { /* ignore */ }
+
+    let list = extractCandidates(lines);
+    if (!list.length) {
+      list = fallbackExtract(lines.map(l => l.text).join('\n'));
+    }
+    return list;
+  }
+
+  async function loadPdfFile(file) {
+    try {
+      setStatus('正在解析 PDF：' + file.name + ' …（首次需要加载解析库，请稍候）');
+      const list = await extractNamesFromPdf(await file.arrayBuffer());
+      if (!list.length) {
+        setStatus('PDF 内未识别到「姓名 + 6位以上考生号」数据：' + file.name, 'warn');
+        return;
+      }
+      state.names = list;
+      dropZone.classList.add('loaded');
+      pdfStatus.style.display = 'block';
+      pdfStatus.textContent = '已加载：' + file.name + '　共 ' + list.length + ' 位考生';
+      const en = list.filter(n => !hasCjk(n.name)).length;
+      setStatus('成功读取 ' + list.length + ' 条考生信息' +
+        (en ? '（其中英文名 ' + en + ' 位）' : '') + '。', 'ok');
+      buildPreview();
+    } catch (err) {
+      console.error(err);
+      setStatus('PDF 解析失败：' + ((err && err.message) || err), 'error');
+    }
+  }
+
+  /* ============================================================
+     图片文件夹
+     ============================================================ */
+  function setFiles(list, label, hint) {
+    // 与旧版保持一致：按文件名中第一个数字升序（稳定排序）
+    list.sort((a, b) => extractNumber(a.name) - extractNumber(b.name));
+    state.files = list;
+    fileCount.textContent = list.length + ' 张图片';
+    fileCount.className = 'badge' + (list.length ? '' : ' gray');
+    if (label !== undefined) {
+      folderPath.innerHTML = esc(label) +
+        (hint ? ' <span style="color:#94a3b8;font-size:12px">' + esc(hint) + '</span>' : '');
+    }
+    buildPreview();
+  }
+
+  async function listImagesOf(handle) {
+    const list = [];
+    for await (const entry of handle.values()) {
+      if (entry.kind === 'file' && isImage(entry.name)) {
+        list.push({ name: entry.name, file: null, handle: entry });
+      }
+    }
+    return list;
+  }
+
+  async function loadFromHandle(handle, quiet) {
+    state.dirHandle = handle;
+    state.lastHandle = handle;
+    const list = await listImagesOf(handle);
+    setFiles(list, handle.name, '（支持原地重命名）');
+    btnRestore.hidden = true;
+    btnResetDir.hidden = false;
+    dirTip.textContent = '（已记住该文件夹，下次打开自动载入）';
+    idbSet(HANDLE_KEY, handle);
+    if (!quiet) {
+      setStatus('已读取「' + handle.name + '」共 ' + list.length + ' 张图片。', 'ok');
+    }
+  }
+
+  async function pickFolder() {
+    if (!window.showDirectoryPicker) {
+      folderInput.click();
+      return;
+    }
+    const start = state.lastHandle || state.dirHandle || 'desktop';
+    let handle = null;
+    try {
+      handle = await window.showDirectoryPicker({
+        id: 'iam-photo-folder', mode: 'readwrite', startIn: start
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      // startIn 不被支持 / 句柄已失效 → 退回最普通的选择
+      try {
+        handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      } catch (err2) {
+        if (err2 && err2.name === 'AbortError') return;
+        console.warn('showDirectoryPicker 失败，降级为选择文件：', err2);
+        folderInput.click();
+        return;
+      }
+    }
+    try {
+      await loadFromHandle(handle);
+    } catch (err) {
+      console.error(err);
+      setStatus('读取文件夹失败：' + ((err && err.message) || err), 'error');
+    }
+  }
+
+  /** 启动时恢复上次使用的文件夹 */
+  async function restoreLastFolder() {
+    const handle = await idbGet(HANDLE_KEY);
+    if (!handle) return;
+    state.lastHandle = handle;
+    let perm = 'prompt';
+    try {
+      perm = await handle.queryPermission({ mode: 'readwrite' });
+    } catch (err) {
+      console.warn('查询文件夹权限失败：', err);
+    }
+    if (perm === 'granted') {
+      try {
+        await loadFromHandle(handle, true);
+        setStatus('已自动载入上次的文件夹「' + handle.name + '」，共 ' +
+          state.files.length + ' 张图片。', 'ok');
+        return;
+      } catch (err) {
+        console.warn('自动载入失败：', err);
+      }
+    }
+    // 需要用户点一下授权
+    btnRestore.hidden = false;
+    btnResetDir.hidden = false;
+    folderPath.innerHTML = esc(handle.name) +
+      ' <span style="color:#94a3b8;font-size:12px">（上次的文件夹，点左侧按钮继续使用）</span>';
+    dirTip.textContent = '（浏览器要求点一次按钮确认后才可继续访问）';
+  }
+
+  btnRestore.addEventListener('click', async function () {
+    const handle = state.lastHandle;
+    if (!handle) return;
+    try {
+      const perm = await handle.requestPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') {
+        setStatus('未获得文件夹读写权限，请重新选择图片文件夹。', 'warn');
+        return;
+      }
+      await loadFromHandle(handle);
+    } catch (err) {
+      console.error(err);
+      setStatus('继续使用上次文件夹失败：' + ((err && err.message) || err), 'error');
+    }
+  });
+
+  btnResetDir.addEventListener('click', async function () {
+    await idbDel(HANDLE_KEY);
+    state.dirHandle = null;
+    state.lastHandle = null;
+    btnRestore.hidden = true;
+    btnResetDir.hidden = true;
+    folderPath.textContent = '未选择文件夹（默认目录 ' + DEFAULT_DIR + '）';
+    dirTip.textContent = '（浏览器只能由你亲自选一次，选定后会自动记住，下次打开自动载入）';
+    setStatus('已清除记住的文件夹。', 'ok');
+  });
+
+  folderInput.addEventListener('change', function () {
+    const files = Array.from(folderInput.files || []);
+    const list = files.filter(f => isImage(f.name))
+      .map(f => ({ name: f.name, file: f, handle: null }));
+    const root = (files[0] && files[0].webkitRelativePath.split('/')[0]) || '本地文件';
+    state.dirHandle = null;
+    setFiles(list, root, '（将打包为 ZIP 下载）');
+    setStatus('已选择 ' + list.length + ' 张图片，当前浏览器将使用 ZIP 打包下载。', 'ok');
+    folderInput.value = '';
+  });
+
+  /* ============================================================
+     拖拽：页面任意位置都能接（PDF / 图片 / 文件夹）
+     ============================================================ */
+  function hasFiles(dt) {
+    if (!dt || !dt.types) return false;
+    return Array.prototype.indexOf.call(dt.types, 'Files') !== -1;
+  }
+
+  let dragDepth = 0;
+  function resetDragUI() {
+    dragDepth = 0;
+    dragOverlay.classList.remove('show');
+    dropZone.classList.remove('over');
+  }
+
+  window.addEventListener('dragenter', function (e) {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    dragDepth++;
+    dragOverlay.classList.add('show');
+    dropZone.classList.add('over');
+  });
+
+  window.addEventListener('dragover', function (e) {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!dragOverlay.classList.contains('show')) {
+      dragOverlay.classList.add('show');
+      dropZone.classList.add('over');
+    }
+  });
+
+  window.addEventListener('dragleave', function (e) {
+    if (!hasFiles(e.dataTransfer)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && !e.relatedTarget) resetDragUI();
+  });
+
+  window.addEventListener('drop', function (e) {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    resetDragUI();
+    handleDropEvent(e).catch(function (err) {
+      console.error(err);
+      setStatus('拖拽处理失败：' + ((err && err.message) || err), 'error');
+    });
+  });
+
+  async function handleDropEvent(e) {
+    const dt = e.dataTransfer;
+    if (!dt) return;
+
+    // 先同步取出文件，避免事件结束后 DataTransfer 失效
+    const plain = Array.from(dt.files || []);
+    const dirEntries = [];
+    const items = dt.items ? Array.from(dt.items) : [];
+    for (const it of items) {
+      if (it.kind !== 'file' || typeof it.webkitGetAsEntry !== 'function') continue;
+      let entry = null;
+      try { entry = it.webkitGetAsEntry(); } catch (err) { entry = null; }
+      if (entry && entry.isDirectory) dirEntries.push(entry);
+    }
+
+    const pdfs = plain.filter(f => isPdf(f.name));
+    const imgs = plain.filter(f => isImage(f.name))
+      .map(f => ({ name: f.name, file: f, handle: null }));
+
+    for (const entry of dirEntries) {
+      await collectEntry(entry, pdfs, imgs);
+    }
+
+    if (!pdfs.length && !imgs.length) {
+      setStatus('未识别到 PDF 或图片文件（支持 .pdf / jpg / png / jpeg 以及整个文件夹）。', 'warn');
+      return;
+    }
+
+    if (imgs.length) {
+      state.dirHandle = null;
+      setFiles(imgs, '拖入的图片', '（将打包为 ZIP 下载）');
+    }
+    if (pdfs.length) {
+      await loadPdfFile(pdfs[0]);
+      if (imgs.length) {
+        setStatus('已读取 ' + imgs.length + ' 张图片 + ' + state.names.length +
+          ' 位考生，请输入照片序号。', 'ok');
+      }
+    } else {
+      setStatus('已读取 ' + imgs.length + ' 张图片，继续拖入时间表 PDF 即可。', 'ok');
+    }
+  }
+
+  function collectEntry(entry, pdfOut, imgOut) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) {
+        entry.file(function (file) {
+          if (isPdf(file.name)) pdfOut.push(file);
+          else if (isImage(file.name)) imgOut.push({ name: file.name, file: file, handle: null });
+          resolve();
+        }, function () { resolve(); });
+        return;
+      }
+      if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const all = [];
+        (function readBatch() {
+          reader.readEntries(function (batch) {
+            if (!batch.length) {
+              Promise.all(all.map(en => collectEntry(en, pdfOut, imgOut)))
+                .then(() => resolve(), () => resolve());
+              return;
+            }
+            all.push.apply(all, batch);
+            readBatch();
+          }, function () { resolve(); });
+        })();
+        return;
+      }
+      resolve();
+    });
+  }
+
+  dropZone.addEventListener('click', function () { pdfInput.click(); });
+
+  pdfInput.addEventListener('change', function () {
+    const f = pdfInput.files && pdfInput.files[0];
+    pdfInput.value = '';
+    if (!f) return;
+    if (!isPdf(f.name)) {
+      setStatus('请选择后缀为 .pdf 的时间表文件。', 'warn');
+      return;
+    }
+    loadPdfFile(f);
+  });
+
+  /* ============================================================
+     预览
+     ============================================================ */
+  function parseSeqText() {
+    const raw = seqText.value || '';
+    const nums = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s) continue;
+      if (/^[+-]?\d+$/.test(s)) nums.push(parseInt(s, 10));
+    }
+    state.seq = nums;
+  }
+
+  function buildPreview() {
+    parseSeqText();
+    previewBody.innerHTML = '';
+    state.pairs = [];
+
+    const rows = Math.min(state.seq.length, state.names.length);
+    for (let i = 0; i < rows; i++) {
+      const idx = state.seq[i] - 1;
+      if (idx < 0 || idx >= state.files.length) continue;
+      const oldName = state.files[idx].name;
+      const cand = state.names[i];
+      const newName = cand.num + ' ' + cand.name + getExt(oldName);
+      state.pairs.push({ oldName: oldName, newName: newName });
+
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td>' + esc(oldName) + '</td>' +
+        '<td class="new-name">' + esc(newName) + '</td>';
+      previewBody.appendChild(tr);
+    }
+
+    if (state.pairs.length === 0) {
+      previewBody.innerHTML =
+        '<tr><td colspan="2"><div class="empty-tip">' +
+        (state.files.length === 0
+          ? '请先选择图片文件夹（默认目录 ' + esc(DEFAULT_DIR) + '）'
+          : state.names.length === 0
+            ? '请先拖入时间表 PDF'
+            : '请输入照片序号后点击「解析序号并刷新预览」') +
+        '</div></td></tr>';
+    }
+
+    $('sFiles').textContent = state.files.length;
+    $('sNames').textContent = state.names.length;
+    $('sSeq').textContent   = state.seq.length;
+    $('sPairs').textContent = state.pairs.length;
+
+    const canPreview = state.files.length > 0 && state.names.length > 0;
+    btnPreview.disabled = !canPreview;
+    btnRename.disabled  = state.pairs.length === 0;
+  }
+
+  btnPreview.addEventListener('click', function () {
+    buildPreview();
+    if (state.pairs.length > 0) {
+      setStatus('预览完成：共 ' + state.pairs.length + ' 条有效配对。', 'ok');
+    } else {
+      setStatus('没有生成有效配对，请检查序号是否超出图片范围。', 'warn');
+    }
+  });
+
+  seqText.addEventListener('input', function () {
+    const before = state.seq.length;
+    parseSeqText();
+    $('sSeq').textContent = state.seq.length;
+    if (before !== state.seq.length && state.pairs.length) {
+      btnRename.disabled = true;
+    }
+  });
+
+  /* ============================================================
+     执行重命名
+     ============================================================ */
+  btnRename.addEventListener('click', async function () {
+    if (!state.pairs.length) return;
+    btnRename.disabled = true;
+    btnPreview.disabled = true;
+    try {
+      if (state.dirHandle && await ensureWritePermission()) {
+        await renameInPlace();
+      } else {
+        await renameViaZip();
+      }
+    } catch (err) {
+      console.error(err);
+      setStatus('重命名执行出错：' + ((err && err.message) || err), 'error');
+    } finally {
+      btnPreview.disabled = state.files.length === 0 || state.names.length === 0;
+      btnRename.disabled = state.pairs.length === 0;
+    }
+  });
+
+  async function ensureWritePermission() {
+    const opts = { mode: 'readwrite' };
+    try {
+      if (await state.dirHandle.queryPermission(opts) === 'granted') return true;
+      if (await state.dirHandle.requestPermission(opts) === 'granted') return true;
+    } catch (err) {
+      console.warn('权限查询失败：', err);
+    }
+    return false;
+  }
+
+  async function renameInPlace() {
+    let ok = 0;
+    const fails = [];
+    const total = state.pairs.length;
+
+    for (let i = 0; i < total; i++) {
+      const oldName = state.pairs[i].oldName;
+      const newName = state.pairs[i].newName;
+      setStatus('正在重命名 ' + (i + 1) + ' / ' + total + ' …\n' + oldName + '  →  ' + newName);
+      try {
+        if (oldName === newName) { ok++; continue; }
+
+        let exists = true;
+        try { await state.dirHandle.getFileHandle(newName); } catch (e) { exists = false; }
+        if (exists) {
+          fails.push(oldName + ' → ' + newName + '：目标文件名已存在');
+          continue;
+        }
+
+        const srcHandle = await state.dirHandle.getFileHandle(oldName);
+        const srcFile = await srcHandle.getFile();
+        const destHandle = await state.dirHandle.getFileHandle(newName, { create: true });
+        const writable = await destHandle.createWritable();
+        await writable.write(srcFile);
+        await writable.close();
+        await state.dirHandle.removeEntry(oldName);
+        ok++;
+      } catch (err) {
+        fails.push(oldName + ' → ' + newName + '：' + ((err && err.message) || err));
+      }
+    }
+
+    const list = await listImagesOf(state.dirHandle);
+    setFiles(list, state.dirHandle.name, '（支持原地重命名）');
+    showResult(ok, fails, false);
+  }
+
+  async function renameViaZip() {
+    const ready = await loadFirstAvailable(ZIP_LIB_URLS, () => typeof window.JSZip !== 'undefined');
+    if (!ready) {
+      setStatus('ZIP 打包库加载失败（网络不可用），请联网后刷新页面。', 'error');
+      return;
+    }
+
+    const zip = new window.JSZip();
+    const fails = [];
+    let ok = 0;
+
+    for (const pair of state.pairs) {
+      const entry = state.files.find(f => f.name === pair.oldName);
+      if (!entry) {
+        fails.push(pair.oldName + '：找不到源文件');
+        continue;
+      }
+      try {
+        let file = entry.file;
+        if (!file && entry.handle) file = await entry.handle.getFile();
+        if (!file) {
+          fails.push(pair.oldName + '：无法读取文件内容');
+          continue;
+        }
+        zip.file(pair.newName, file);
+        ok++;
+      } catch (err) {
+        fails.push(pair.oldName + '：' + ((err && err.message) || err));
+      }
+    }
+
+    setStatus('正在生成 ZIP 压缩包（' + ok + ' 个文件）…');
+    const blob = await zip.generateAsync({ type: 'blob' });
+    downloadBlob(blob, '口语照片_已重命名.zip');
+    showResult(ok, fails, true);
+  }
+
+  function showResult(ok, fails, zipped) {
+    let msg = '成功处理 ' + ok + ' 个文件。';
+    if (zipped) {
+      msg += '\n当前未获得文件夹原地重命名权限，已生成 ZIP 压缩包并开始下载。';
+      msg += '\n解压后即可得到重命名好的照片（如需原地改名，请用「选择图片文件夹」重新授权）。';
+    }
+    if (fails.length) {
+      msg += '\n\n失败 ' + fails.length + ' 项：\n' + fails.slice(0, 12).join('\n');
+      if (fails.length > 12) msg += '\n…（仅显示前 12 条）';
+      setStatus(msg, 'warn');
+    } else {
+      setStatus(msg, 'ok');
+    }
+  }
+
+  /* ============================================================
+     初始化
+     ============================================================ */
+  btnPickFolder.addEventListener('click', function (e) {
+    e.stopPropagation();
+    pickFolder().catch(function (err) {
+      console.error(err);
+      setStatus('选择文件夹失败：' + ((err && err.message) || err), 'error');
+    });
+  });
+
+  $('defaultDirPath').textContent = DEFAULT_DIR;
+
+  setFiles([], '未选择文件夹（默认目录 ' + DEFAULT_DIR + '）');
+  setStatus('就绪：把时间表 PDF 拖到页面任意位置即可。');
+
+  if (!window.showDirectoryPicker) {
+    setStatus('提示：当前浏览器不支持文件夹读写，重命名结果会打包成 ZIP 下载。\n' +
+              '如需原地重命名，请改用 Chrome / Edge。');
+  } else {
+    restoreLastFolder().catch(function (err) {
+      console.warn('恢复上次文件夹失败：', err);
+    });
+  }
+})();
+</script>
+
+</body>
+</html>
