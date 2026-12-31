@@ -688,7 +688,9 @@ async function layoutAbnormal(blocks, W, H, regionOcr) {
   }
   const six = cands.filter(c => c.length >= 6).map(c => c.slice(0, 6));
   const five = cands.filter(c => c.length === 5);
-  if (six.length) res.candidate_no = mostCommon(six);
+  const six5 = six.filter(c => c.startsWith('5'));
+  if (six5.length) res.candidate_no = mostCommon(six5);
+  else if (six.length) { res.candidate_no = mostCommon(six); res.no_suspect = true; }
   else if (five.length) { res.candidate_no = mostCommon(five); res.no_incomplete = true; }
 
   let name = '';
@@ -880,6 +882,7 @@ async function extractFields(docType, lines, blocks, size, regionOcr) {
     const name = lay.name || findLabeledName(lines);
     const out = {candidate_no: no, name, sign_name: findSignName(lines)};
     if (lay.no_incomplete) out.no_incomplete = true;
+    if (no && !/^5\d{5}$/.test(no)) out.no_suspect = true;
     return out;
   }
   if (docType === 'passport')
@@ -1632,7 +1635,8 @@ function buildCard(item) {
     };
     if (el._type === 'abnormal') {
       if (!f.candidate_no) addHint('⚠ 未识别到考生号（异常单必有），请手动填写');
-      else if (f.candidate_no.length !== 6) addHint('⚠ 考生号可能识别不全（' + f.candidate_no + '），请核对');
+      else if (f.candidate_no.length !== 6) addHint('⚠ 考生号可能识别不全（' + f.candidate_no + '），请核对或用 AI 辅助');
+      else if (!/^5\d{5}$/.test(f.candidate_no)) addHint('⚠ 考生号不是 5 开头（' + f.candidate_no + '），多半识别错了，请用 AI 辅助');
     }
     if (ocr && ocr.error) addHint('自动识别失败，请手动填写');
     if (f.corrected) addHint('已按当天证件（' + (f.ref_file || '证件') + '）校正姓名', true);
@@ -1783,6 +1787,11 @@ async function pumpOcr() {
   }
   ocrRunning = false;
   $('btnAll').disabled = !items.length;
+  try {
+    const aiS = aiSettings();
+    if (aiS.base && aiS.key && aiS.model && items.some(aiNeedy))
+      setTimeout(() => runAiAssist(true), 300);
+  } catch (e) { /* AI 未配置则跳过 */ }
   $('ocrState').textContent = '识别完成';
   setTimeout(() => { if (!ocrRunning) $('ocrState').textContent = ''; }, 3500);
 }
@@ -2046,9 +2055,11 @@ function aiNeedy(item) {
   if (c.aiDone) return false;
   const f = c.fields || {};
   if (c.type === 'unknown') return true;
-  if (c.type === 'abnormal') return !f.name || !f.candidate_no || f.candidate_no.length !== 6;
-  if (c.type === 'info_change' || c.type === 'seat') return !f.date;
-  return !f.name;
+  if (c.type === 'abnormal')
+    return !f.name || f.name.length < 2 || !/^5\d{5}$/.test(f.candidate_no || '');
+  if (c.type === 'info_change' || c.type === 'seat')
+    return !/^\d{4}\.\d{2}\.\d{2}$/.test(f.date || '');
+  return !f.name || f.name.length < 2;
 }
 function aiSnippet(lines) {
   const kw = /(姓名|考生号|日期|身份证|护照|确认单|座位|修改|Name|TestDate|PASSPORT|签字|香港)/i;
@@ -2094,7 +2105,7 @@ $('btnAiTest').onclick = async () => {
     toast(e.message, 4200);
   }
 };
-$('btnAiRun').onclick = async () => {
+async function runAiAssist(auto) {
   const s = saveAiSettings();
   if (!s.base || !s.key || !s.model) return toast('请先在下方填写 API 地址、模型名和 Key');
   if (ocrRunning) return toast('正在 OCR 识别，请稍候');
@@ -2106,11 +2117,11 @@ $('btnAiRun').onclick = async () => {
   });
   const prompt =
     '扫描件命名。类型与字段:idcard{name},hkid{name},passport{name},' +
-    'info_change{date:YYYY.MM.DD,cn:"中文姓名"或""},seat{date},abnormal{candidate_no:6位数字,name},unknown{name}。' +
+    'info_change{date:YYYY.MM.DD,cn:"中文姓名"或""},seat{date},abnormal{candidate_no:6位数字且一定以5开头,name},unknown{name}。考生号若不是5开头必是识别错误,请从ocr文本重新找5开头的6位数字。' +
     '根据每份ocr文本判断类型并提取字段,已有fields可信则保留。只输出JSON:{"r":[{"i":0,"t":"类型","f":{字段}}]}\n' +
     JSON.stringify(docs);
   const estTokens = Math.round(prompt.length * 0.7);
-  if (!confirm('将把 ' + todo.length + ' 份未识别/不完整的 OCR 文本（不含图片）发给 AI，预计约 ' + estTokens + ' tokens，继续？')) return;
+  if (!auto && !confirm('将把 ' + todo.length + ' 份未识别/不完整的 OCR 文本（不含图片）发给 AI，预计约 ' + estTokens + ' tokens，继续？')) return;
   const btn = $('btnAiRun');
   btn.disabled = true;
   $('aiStatus').textContent = 'AI 处理中…';
@@ -2137,7 +2148,11 @@ $('btnAiRun').onclick = async () => {
       const fields = { ...(c.fields || {}), ...(r.f || {}) };
       c.type = r.t;
       c.fields = fields;
-      c.aiDone = true;
+      const stillNeedy = r.t === 'unknown' ||
+        (r.t === 'abnormal' && (!fields.name || !/^5\d{5}$/.test(fields.candidate_no || ''))) ||
+        ((r.t === 'info_change' || r.t === 'seat') && !fields.date) ||
+        (!fields.name && r.t !== 'info_change' && r.t !== 'seat');
+      c.aiDone = !stillNeedy;
       item.el._fill({ type: r.t, fields, error: '' });
       const h = document.createElement('div');
       h.className = 'hint ok';
@@ -2155,7 +2170,8 @@ $('btnAiRun').onclick = async () => {
   } finally {
     btn.disabled = false;
   }
-};
+}
+$('btnAiRun').onclick = () => runAiAssist(false);
 
 restoreLastFolder().catch(e => console.warn(e));
 })();
