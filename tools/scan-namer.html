@@ -799,48 +799,161 @@ const RULES = [
   {key:'unknown', group:'other', label:'其他／手动命名',
    fields:[{k:'name', label:'文件名', ph:'请输入名称'}], template:'{name}'}
 ];
+function idChecksumOk(id) {
+  if (!/^\d{17}[\dXx]$/.test(id || '')) return false;
+  const w = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], c = '10X98765432';
+  let s = 0;
+  for (let i = 0; i < 17; i++) s += parseInt(id[i], 10) * w[i];
+  return c[s % 11] === id[17].toUpperCase();
+}
 function detectType(lines) {
   const flat = lines.join('\n').replace(/\s+/g, '');
   if (/(台胞证|台湾居民来往大陆通行证|臺灣居民來往大陸通行證|TAIWAN.{0,30}(TRAVEL|PERMIT))/i.test(flat)) return 'twpermit';
   if (/(澳[门門].{0,10}身份[证證]|MACAU.{0,25}IDENTITY|澳[门門]特[别別]行政[区區].{0,15}居民)/i.test(flat)) return 'moid';
-  if (flat.includes('居民身份证') || flat.includes('公民身份号码')) return 'idcard';
-  if (flat.includes('异常情况确认单')) return 'abnormal';
+  // 香港身份证含「居民身份证」字样，必须排在大陆身份证之前，否则整批误判
   if (/(香港.{0,8}身份證|香港.{0,8}身份证|HONGKONG.{0,20}IDENTITY|永久性居民)/i.test(flat)) return 'hkid';
+  if (flat.includes('居民身份证') || flat.includes('公民身份号码')) return 'idcard';
+  // OCR 常把「居民身份证/公民身份号码」认错一两个字；正面必有姓名/性别/民族/住址标签，
+  // 且 18 位证号校验位可验证。只认完整词组会让整批身份证掉进 unknown。
+  if (flat.includes('异常情况确认单')) return 'abnormal';
+  const idNum = extractIdNumber(lines);
+  if (/(公民身份|居民身份)/.test(flat) && /(姓名|性别|民族|住址|出生)/.test(flat)) return 'idcard';
+  if (idNum && idChecksumOk(idNum) && /(姓名|性别|民族|住址|公民|出生)/.test(flat)) return 'idcard';
+  // 姓名+性别+民族+住址 四标签同现基本只可能是大陆身份证正面
+  if (/(姓名|性名)/.test(flat) && /性别/.test(flat) && /民族/.test(flat) && /住址/.test(flat)) return 'idcard';
   if (/(PAS{1,2}PORT|PASPOR|REPUBLIK|护照)/i.test(flat)) return 'passport';
   if (flat.includes('考生信息修改记录表')) return 'info_change';
   if (flat.includes('Invigilator') || flat.includes('TestDate') || flat.includes('座位表') || flat.includes('座位')) return 'seat';
   return 'unknown';
 }
-function extractIdName(lines) {
-  const re1 = new RegExp('姓\\s*名[\\s:：]*([' + CJK + '·]{2,8})');
+function trimIdNameTail(name) {
+  let n = name || '';
+  for (const tail of ['性别','民族','出生','住址','公民','签发','有效'])
+    if (n.includes(tail) && n.split(tail)[0].length >= 2) n = n.split(tail)[0];
+  return n;
+}
+// 身份证姓名校验：地址碎片/页面词一律拒绝（宁可为空让用户手填，也不给错名）
+const ID_NAME_BAD_CHARS = '号房室村组路街巷栋单元楼层镇乡县市区省雅思考试广州深圳天河越秀海珠荔湾白云黄埔番禺花都南沙增城从化';
+const ID_NAME_BAD_WORDS = ['中华','人民','共和国','居民','身份','签发','有效','期限','出生','住址',
+  '性别','民族','公安','自治','姓名','性名','公民','号码','证件','确认','考点','信息','本人',
+  '澳门','澳門','香港','台湾','臺灣','永久','居留','持有'];
+function cleanIdNameCandidate(raw) {
+  let cand = trimIdNameTail(String(raw || '').replace(new RegExp('[^' + CJK + '·]', 'g'), ''));
+  cand = cand.replace(/^(?:姓名|性名|姓各)/, '');
+  cand = trimIdNameTail(cand);
+  if (cand.length < 2 || cand.length > 6) return '';
+  if (ID_NAME_BAD_WORDS.some(b => cand.includes(b))) return '';
+  // 含 · 的少数民族长名放宽单字过滤，其余含地址/通用字直接拒绝
+  if (!cand.includes('·') && [...cand].some(ch => ID_NAME_BAD_CHARS.includes(ch))) return '';
+  if (['男','女','汉','壮','回','满','维吾尔','蒙古','藏','苗','彝','土家','布依','朝鲜'].includes(cand)) return '';
+  return cand;
+}
+function extractIdName(lines, allowGuess) {
+  // 标签容错：姓名常被 OCR 认成「性名/姓各」，且与姓名同行合并时后面还粘着性别/民族
+  const re1 = new RegExp('(?:姓\\s*名|性\\s*名|姓\\s*各)[\\s:：]*([' + CJK + '·]{2,10})');
   for (const line of lines) {
     const m = line.match(re1);
     if (m) {
-      let name = m[1];
-      for (const tail of ['性别','民族','出生','住址','公民','签发'])
-        if (name.includes(tail)) name = name.split(tail)[0];
-      if (name.length >= 2 && name.length <= 6) return [name, 'label'];
+      const name = cleanIdNameCandidate(m[1]);
+      if (name) return [name, 'label'];
     }
   }
   for (let i = 0; i < lines.length; i++) {
-    if (/^姓\s*名[\s:：]*$/.test(lines[i]) && i + 1 < lines.length) {
-      const cand = lines[i + 1].replace(new RegExp('[^' + CJK + '·]', 'g'), '');
-      if (cand.length >= 2 && cand.length <= 6) return [cand, 'nextline'];
+    if (/^(?:姓\s*名|性\s*名|姓\s*各)[\s:：]*$/.test(lines[i].trim())) {
+      // 姓名块不一定紧跟标签块（同行还有性别/民族块时排序会插入），向后看 3 块
+      for (let j = i + 1; j < Math.min(lines.length, i + 4); j++) {
+        const cand = cleanIdNameCandidate(lines[j]);
+        if (cand) return [cand, 'nextline'];
+      }
     }
   }
-  const bad = ['中华','人民','共和国','居民','身份','签发','有效','期限','出生','住址','性别','民族','公安','自治','省','市','区','县'];
-  for (const line of lines) {
-    const cand = line.replace(new RegExp('[^' + CJK + '·]', 'g'), '');
-    if (cand.length >= 2 && cand.length <= 4 && !bad.some(b => line.includes(b))) return [cand, 'guess'];
+  // 大陆身份证禁用 guess 兜底：实测全是住址行碎片（门室/号房/村组…），错名比空名更糟。
+  // 澳门/台胞证版面不同，保留带强过滤的 guess。
+  if (allowGuess) {
+    for (const line of lines) {
+      const cand = cleanIdNameCandidate(line);
+      if (cand && cand.length <= 4) return [cand, 'guess'];
+    }
   }
   return ['', 'none'];
 }
+// 按版面坐标取姓名：定位「姓名」标签块（容忍拆成姓/名两块、误认性名/姓各），
+// 取其右侧同行块，其次下方左对齐块；标签找不到时用「性别」标签上方块锚定。
+function geoIdName(blocks) {
+  if (!blocks || !blocks.length) return '';
+  const norm = b => (b.text || '').replace(/[\s:：]/g, '');
+  const labels = [];
+  for (const b of blocks) {
+    const t = norm(b);
+    if (/^(姓名|性名|姓各)/.test(t)) {
+      const rest = cleanIdNameCandidate(t.replace(/^(姓名|性名|姓各)/, ''));
+      if (rest) return rest;
+      labels.push(b);
+    }
+  }
+  // 拆块标签：「姓」+ 右侧同行「名/各」，或「性」+「名」
+  for (const a of blocks) {
+    if (!/^[姓性]$/.test(norm(a))) continue;
+    for (const b of blocks) {
+      if (b === a || !/^[名各]$/.test(norm(b))) continue;
+      const dy = Math.abs(b.cy - a.cy), dx = b.x1 - a.x2;
+      const h = Math.max(a.y2 - a.y1, 1);
+      if (dy <= h * 0.9 && dx >= -h && dx <= h * 3)
+        labels.push({ x1: a.x1, y1: Math.min(a.y1, b.y1), x2: b.x2, y2: Math.max(a.y2, b.y2),
+                      cx: (a.x1 + b.x2) / 2, cy: (a.cy + b.cy) / 2, text: '姓名' });
+    }
+  }
+  const labelSet = new Set(labels);
+  for (const lbl of labels) {
+    const h = Math.max(lbl.y2 - lbl.y1, 1), w = Math.max(lbl.x2 - lbl.x1, 1);
+    const right = [], below = [];
+    for (const b of blocks) {
+      if (b === lbl || labelSet.has(b)) continue;
+      const cand = cleanIdNameCandidate(b.text);
+      if (!cand) continue;
+      const dy = Math.abs(b.cy - lbl.cy), dx = b.x1 - lbl.x2;
+      if (dy <= Math.max(h, b.y2 - b.y1) * 0.9 && dx >= -w * 0.3 && dx <= w * 6)
+        right.push([Math.max(dx, 0) + dy * 0.6, cand]);
+      const dby = b.y1 - lbl.y2;
+      if (dby >= -h * 0.5 && dby <= h * 2.2 && Math.abs(b.x1 - lbl.x1) <= w * 1.5)
+        below.push([Math.max(dby, 0) + Math.abs(b.x1 - lbl.x1) * 0.25, cand]);
+    }
+    right.sort((a, b) => a[0] - b[0]);
+    if (right.length) return right[0][1];
+    below.sort((a, b) => a[0] - b[0]);
+    if (below.length) return below[0][1];
+  }
+  // 锚点兜底：姓名行在「性别」行正上方、左对齐附近
+  for (const b of blocks) {
+    if (!/性别/.test(norm(b))) continue;
+    const h = Math.max(b.y2 - b.y1, 1);
+    const cands = [];
+    for (const o of blocks) {
+      if (o === b) continue;
+      const cand = cleanIdNameCandidate(o.text);
+      if (!cand) continue;
+      const dy = b.y1 - o.y2;
+      if (dy >= -h * 0.5 && dy <= h * 2.5 && Math.abs(o.x1 - b.x1) <= h * 6)
+        cands.push([Math.abs(dy) + Math.abs(o.x1 - b.x1) * 0.25, cand]);
+    }
+    cands.sort((a, b) => a[0] - b[0]);
+    if (cands.length) return cands[0][1];
+  }
+  return '';
+}
 function extractIdNumber(lines) {
-  const text = lines.join('').replace(/ /g, '');
-  let m = text.match(/[1-9]\d{16}[\dXx]/);
-  if (m) return m[0].toUpperCase();
-  m = text.match(/公民身份号码[:：]?\s*([0-9Xx]{18})/);
-  return m ? m[1].toUpperCase() : '';
+  const text = lines.join('').replace(/[\s　]/g, '').toUpperCase();
+  const cands = [];
+  // 纯数字 18 位；以及 OCR 把数字认成字母（O/Q/D→0、l/I→1、S→5、Z→2、B→8、G→6）后的 18 位窗口
+  for (const m of text.matchAll(/[1-9]\d{16}[\dX]/g)) cands.push(m[0]);
+  const fix = {O:'0',Q:'0',D:'0',L:'1',I:'1',Z:'2',S:'5',G:'6',B:'8'};
+  for (const m of text.matchAll(/[0-9OQDLIZSGBX]{18}/g)) {
+    const v = [...m[0]].map((c, i) => (i === 17 && c === 'X') ? 'X' : (fix[c] || c)).join('');
+    if (/^[1-9]\d{16}[\dX]$/.test(v) && !cands.includes(v)) cands.push(v);
+  }
+  if (!cands.length) return '';
+  // 校验位通过的优先；都不通过时取第一个（界面会标红提示核对）
+  return cands.find(idChecksumOk) || cands[0];
 }
 function geoPick(blocks, keyword, where, pattern) {
   let lbl = null;
@@ -890,7 +1003,33 @@ function geoCandidateNo(blocks) {
 async function extractFields(docType, lines, blocks, size, regionOcr) {
   const flat = lines.join('\n').replace(/\s+/g, '');
   if (docType === 'idcard') {
-    const [name, how] = extractIdName(lines);
+    let [name, how] = extractIdName(lines);
+    if (!name && blocks && blocks.length) {
+      const g = geoIdName(blocks);
+      if (g) { name = g; how = 'geo'; }
+    }
+    if (!name && regionOcr && blocks && blocks.length && size) {
+      // 整页 OCR 里姓名小字常整行丢失：按证件块包围盒裁左上姓名区放大二次 OCR（仅姓名为空时，一次）
+      try {
+        const rel = blocks.filter(b => b.x2 > b.x1 && b.y2 > b.y1);
+        if (rel.length) {
+          const bx1 = Math.min(...rel.map(b => b.x1)), by1 = Math.min(...rel.map(b => b.y1));
+          const bx2 = Math.max(...rel.map(b => b.x2)), by2 = Math.max(...rel.map(b => b.y2));
+          const bw = Math.max(bx2 - bx1, 1), bh = Math.max(by2 - by1, 1);
+          const box = [
+            Math.max(0, (bx1 - bw * 0.03) / size[0]),
+            Math.max(0, (by1 - bh * 0.03) / size[1]),
+            Math.min(1, (bx1 + bw * 0.68) / size[0]),
+            Math.min(1, (by1 + bh * 0.42) / size[1])
+          ];
+          const rb = await regionOcr.region(box, 3);
+          const rl = rb.map(b => b.text);
+          let [rn, rh] = extractIdName(rl);
+          if (!rn) { const g = geoIdName(rb); if (g) { rn = g; rh = 'geo'; } }
+          if (rn) { name = rn; how = 'region-' + rh; }
+        }
+      } catch (e) { /* 裁剪 OCR 失败则留空手填 */ }
+    }
     return {name, id: extractIdNumber(lines), method: how};
   }
   if (docType === 'info_change')
@@ -914,9 +1053,9 @@ async function extractFields(docType, lines, blocks, size, regionOcr) {
   if (docType === 'hkid')
     return {name: findCnName(lines), hkid_no: findHkidNo(lines)};
   if (docType === 'moid')
-    return {name: extractIdName(lines)[0] || findCnName(lines), moid_no: findMoidNo(lines)};
+    return {name: extractIdName(lines, true)[0] || findCnName(lines), moid_no: findMoidNo(lines)};
   if (docType === 'twpermit')
-    return {name: extractIdName(lines)[0] || findCnName(lines), tw_no: findTwNo(lines)};
+    return {name: extractIdName(lines, true)[0] || findCnName(lines), tw_no: findTwNo(lines)};
   return {name: ''};
 }
 // === RULES END ===
@@ -1330,7 +1469,8 @@ function thumbUrl(canvas) {
 /* ============================================================
    识别缓存（按文件名+大小+修改时间失效，同本机版）
    ============================================================ */
-const CACHE_KEY = 'scan-namer-cache-v2';
+// v3：身份证类型/姓名/证号提取修复后，旧缓存里的错误结果必须失效重识别
+const CACHE_KEY = 'scan-namer-cache-v4';
 let ocrCache = {};
 try { ocrCache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch (e) { ocrCache = {}; }
 function fileKey(item) { return item.size + ':' + Math.floor(item.mtime / 1000); }
@@ -1746,12 +1886,36 @@ async function ocrItem(item) {
   const file = await getItemFile(item);
   const canvas = await renderFile(file);
   item._canvas = canvas;
-  const blocks = await ocrCanvas(canvas, { tessedit_pageseg_mode: '3' });
-  const lines = blocks.map(b => b.text);
-  const type = detectType(lines);
+  let blocks = await ocrCanvas(canvas, { tessedit_pageseg_mode: '3' });
+  let lines = blocks.map(b => b.text);
+  let type = detectType(lines);
+  let ocrCanvasUsed = canvas;
+  if (type === 'unknown') {
+    // 证件常被横放/倒放扫描：未知类型时旋转重试，取能判出类型的方向
+    for (const deg of [90, 270, 180]) {
+      try {
+        const rc = document.createElement('canvas');
+        const swap = deg !== 180;
+        rc.width = swap ? canvas.height : canvas.width;
+        rc.height = swap ? canvas.width : canvas.height;
+        const rctx = rc.getContext('2d');
+        rctx.fillStyle = '#fff'; rctx.fillRect(0, 0, rc.width, rc.height);
+        rctx.translate(rc.width / 2, rc.height / 2);
+        rctx.rotate(deg * Math.PI / 180);
+        rctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+        const rb = await ocrCanvas(rc, { tessedit_pageseg_mode: '3' });
+        const rl = rb.map(b => b.text);
+        const rt = detectType(rl);
+        if (rt !== 'unknown' || rl.join('').length > lines.join('').length * 1.5) {
+          blocks = rb; lines = rl; type = rt; ocrCanvasUsed = rc;
+          if (rt !== 'unknown') break;
+        }
+      } catch (e) { /* 单方向失败忽略 */ }
+    }
+  }
   const data = {
     key, type,
-    fields: await extractFields(type, lines, blocks, [canvas.width, canvas.height], makeRegionOcr(canvas)),
+    fields: await extractFields(type, lines, blocks, [ocrCanvasUsed.width, ocrCanvasUsed.height], makeRegionOcr(ocrCanvasUsed)),
     lines: lines.slice(0, 80),
     error: ''
   };
@@ -2089,10 +2253,14 @@ function saveAiSettings() {
   // password 输入框套用文本框样式
   $('aiKey').style.cssText += ';font:inherit;font-size:13.5px;min-height:38px;padding:0 14px;border-radius:999px;color:var(--ink);outline:none;background:color-mix(in srgb,var(--card) 45%,transparent);border:1px solid color-mix(in srgb,#fff 40%,transparent)';
 })();
+const AI_SENSITIVE_TYPES = ['idcard', 'hkid', 'moid', 'twpermit'];
 function aiNeedy(item) {
   if (!item.el || item.el.classList.contains('done') || item.named) return false;
   const c = ocrCache[item.name];
   if (!c) return false;
+  // 身份证类绝不外发 AI（自动/手动都排除）；unknown 但文本像身份证的同样排除
+  if (AI_SENSITIVE_TYPES.includes(c.type)) return false;
+  if (c.type === 'unknown' && /(公民身份号码|居民身份证|香港.{0,8}身份[证證]|澳[门門].{0,10}身份[证證]|台胞证)/.test((c.lines || []).join(''))) return false;
   if (c.aiDone) return false;
   const f = c.fields || {};
   if (c.type === 'unknown') return true;
@@ -2158,7 +2326,7 @@ async function runAiAssist(auto, force) {
   if (ocrRunning) return toast('正在 OCR 识别，请稍候');
   const todo = force
     ? items.filter(it => it.el && !it.el.classList.contains('done') && !it.named &&
-        ocrCache[it.name] && !['idcard', 'hkid', 'moid', 'twpermit'].includes(ocrCache[it.name].type))
+        ocrCache[it.name] && !AI_SENSITIVE_TYPES.includes(ocrCache[it.name].type))
     : items.filter(auto ? aiAutoWanted : aiNeedy);
   if (!todo.length) return toast(force ? '没有可强制识别的（身份证类不参与）' : '没有需要 AI 辅助的（都已识别完整，或已辅助过）');
   const docs = todo.map((item, i) => {
