@@ -47,7 +47,10 @@
   .stats b{color:var(--ink);font-weight:600}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
   @media(max-width:420px){.grid{grid-template-columns:1fr}}
-  .card{border-radius:22px;overflow:hidden;display:flex;flex-direction:column;animation:fadeUp .35s ease both}
+  .card{border-radius:22px;overflow:hidden;display:flex;flex-direction:column;content-visibility:auto;contain-intrinsic-size:auto 520px}
+  /* 性能：批量卡片不用 backdrop-filter（每张都要实时模糊背景，几十张必卡），改半透明实底 */
+  .card.glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:color-mix(in srgb,var(--card) 88%,transparent)}
+  .card button,.card input[type=text],.card select{backdrop-filter:none;-webkit-backdrop-filter:none;background:color-mix(in srgb,var(--card) 82%,transparent)}
   .card.done{opacity:.55}
   .thumb{position:relative;background:color-mix(in srgb,var(--card) 38%,transparent);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:zoom-in}
   .thumb img{width:100%;height:100%;object-fit:contain;display:block}
@@ -1189,7 +1192,7 @@ function dbPostprocess(prob, W, H) {
 }
 async function paddleDetect(canvas) {
   const { ort, det } = await ensurePaddle();
-  const MAX_SIDE = 1600;
+  const MAX_SIDE = LOW_MEM ? 1024 : 1280;
   const scale = Math.min(1, MAX_SIDE / Math.max(canvas.width, canvas.height));
   let w = Math.max(32, Math.round(canvas.width * scale / 32) * 32);
   let h = Math.max(32, Math.round(canvas.height * scale / 32) * 32);
@@ -1201,6 +1204,8 @@ async function paddleDetect(canvas) {
   const probTensor = out[det.outputNames[0]];
   const prob = probTensor.data;
   const boxes = dbPostprocess(prob, w, h);
+  if (probTensor.dispose) probTensor.dispose();
+  releaseCanvas(small);
   const rx = canvas.width / w, ry = canvas.height / h;
   return boxes.map(b => ({
     x1: b.x1 * rx, y1: b.y1 * ry, x2: b.x2 * rx, y2: b.y2 * ry
@@ -1264,12 +1269,16 @@ async function paddleRecognize(crop) {
     }
     prev = best;
   }
+  if (t.dispose) t.dispose();
+  releaseCanvas(small);
   return { text: text.trim(), score: scoreN ? scoreSum / scoreN : 0 };
 }
 async function paddleOcrCanvas(canvas) {
   const boxes = await paddleDetect(canvas);
   const blocks = [];
+  let boxIdx = 0;
   for (const b of boxes) {
+    if (++boxIdx % 10 === 0) await yieldUI(); // 长循环让出主线程，页面不假死
     const padX = (b.x2 - b.x1) * 0.02 + 2, padY = (b.y2 - b.y1) * 0.08 + 2;
     const x0 = Math.max(0, Math.floor(b.x1 - padX)), y0 = Math.max(0, Math.floor(b.y1 - padY));
     const x1 = Math.min(canvas.width, Math.ceil(b.x2 + padX));
@@ -1281,6 +1290,7 @@ async function paddleOcrCanvas(canvas) {
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, crop.width, crop.height);
     ctx.drawImage(canvas, x0, y0, crop.width, crop.height, 0, 0, crop.width, crop.height);
     const { text, score } = await paddleRecognize(crop);
+    releaseCanvas(crop);
     const clean = normalizeOcrLine(text);
     if (!clean || score < 0.35) continue;
     blocks.push({
@@ -1355,8 +1365,9 @@ function cropCanvas(src, relBox, scale) {
   const x0 = Math.round(relBox[0] * W), y0 = Math.round(relBox[1] * H);
   const x1 = Math.round(relBox[2] * W), y1 = Math.round(relBox[3] * H);
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round((x1 - x0) * scale));
-  c.height = Math.max(1, Math.round((y1 - y0) * scale));
+  const cap = Math.min(scale, 1400 / Math.max(1, x1 - x0, y1 - y0)); // 裁剪放大设上限，防超大canvas
+  c.width = Math.max(1, Math.round((x1 - x0) * cap));
+  c.height = Math.max(1, Math.round((y1 - y0) * cap));
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
@@ -1416,6 +1427,11 @@ function makeRegionOcr(canvas) {
    文件渲染：PDF 首页 / 图片 -> canvas（缩略图 + OCR 共用）
    ============================================================ */
 const EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.tif', '.tiff', '.bmp'];
+// 性能：渲染宽度上限按设备内存自适应（原2400宽A4约2400x3400，单张canvas约32MB）
+const LOW_MEM = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const RENDER_W = LOW_MEM ? 1280 : 1600;
+function releaseCanvas(c) { if (c) { try { c.width = 0; c.height = 0; } catch (e) {} } }
+const yieldUI = () => new Promise(r => setTimeout(r, 0));
 function extOf(name) {
   const i = name.lastIndexOf('.');
   return i < 0 ? '' : name.slice(i).toLowerCase();
@@ -1429,7 +1445,7 @@ async function renderFile(file) {
     try {
       const page = await pdf.getPage(1);
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(3.5, 2400 / base.width);
+      const scale = Math.min(3.5, RENDER_W / base.width);
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(viewport.width);
@@ -1445,7 +1461,7 @@ async function renderFile(file) {
   if (ext === '.tif' || ext === '.tiff')
     throw new Error('浏览器无法预览 TIFF，请手动命名');
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 2400 / bmp.width);
+  const scale = Math.min(1, RENDER_W / bmp.width);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bmp.width * scale);
   canvas.height = Math.round(bmp.height * scale);
@@ -1457,12 +1473,12 @@ async function renderFile(file) {
 }
 function thumbUrl(canvas) {
   return new Promise(resolve => {
-    const scale = Math.min(1, 900 / canvas.width);
+    const scale = Math.min(1, 480 / canvas.width);
     const c = document.createElement('canvas');
     c.width = Math.round(canvas.width * scale);
     c.height = Math.round(canvas.height * scale);
     c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
-    c.toBlob(b => resolve(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.85);
+    c.toBlob(b => { releaseCanvas(c); resolve(b ? URL.createObjectURL(b) : ''); }, 'image/jpeg', 0.72);
   });
 }
 
@@ -1474,8 +1490,12 @@ const CACHE_KEY = 'scan-namer-cache-v4';
 let ocrCache = {};
 try { ocrCache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch (e) { ocrCache = {}; }
 function fileKey(item) { return item.size + ':' + Math.floor(item.mtime / 1000); }
+let saveCacheTimer = 0;
 function saveCache() {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(ocrCache)); } catch (e) {}
+  clearTimeout(saveCacheTimer);
+  saveCacheTimer = setTimeout(() => {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(ocrCache)); } catch (e) {}
+  }, 800);
 }
 function guessGroup(fn) {
   const stem = fn.slice(0, fn.length - extOf(fn).length);
@@ -1697,9 +1717,21 @@ function buildCard(item) {
   badge.className = 'cbadge';
   badge.innerHTML = '<span>排队中</span>';
   thumb.append(noimg, badge);
-  thumb.onclick = () => {
+  thumb.onclick = async () => {
     const img = thumb.querySelector('img');
-    if (img) { $('modalImg').src = img.src; $('modal').classList.add('show'); }
+    if (!img) return;
+    $('modalImg').src = img.src; // 先显示缩略图
+    $('modal').classList.add('show');
+    try { // 再按需渲染一张大图，关掉即回收
+      const canvas = await renderFile(await getItemFile(item));
+      const url = await new Promise(res => canvas.toBlob(b => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.85));
+      releaseCanvas(canvas);
+      if (url && $('modal').classList.contains('show')) {
+        if ($('modalImg')._ownUrl) URL.revokeObjectURL($('modalImg')._ownUrl);
+        $('modalImg')._ownUrl = url;
+        $('modalImg').src = url;
+      } else if (url) URL.revokeObjectURL(url);
+    } catch (e) {}
   };
 
   const body = document.createElement('div');
@@ -1856,7 +1888,12 @@ function refreshCounts() {
   $('fileCount').textContent = items.length + ' 份';
   $('fileCount').className = 'badge' + (items.length ? '' : ' gray');
 }
+let filterRaf = 0;
 function applyFilter() {
+  if (filterRaf) return;
+  filterRaf = requestAnimationFrame(() => { filterRaf = 0; applyFilterNow(); });
+}
+function applyFilterNow() {
   const counts = {all:0, idcard:0, hmt:0, other_doc:0, abnormal:0, other:0};
   grid.querySelectorAll('.card').forEach(el => {
     const g = el.dataset.group || 'other';
@@ -1928,23 +1965,44 @@ async function ocrItem(item) {
   saveCache();
   return data;
 }
-async function ensureThumb(item) {
-  if (item._thumbDone) return;
+// 缩略图串行队列：整批同时解码PDF/图片是卡死主因，必须一张一张来
+let thumbQueue = [], thumbRunning = false;
+function ensureThumb(item) {
+  if (item._thumbDone) return Promise.resolve();
   item._thumbDone = true;
+  return new Promise(resolve => { thumbQueue.push([item, resolve]); pumpThumbs(); });
+}
+async function pumpThumbs() {
+  if (thumbRunning) return;
+  thumbRunning = true;
+  while (thumbQueue.length) {
+    const [item, resolve] = thumbQueue.shift();
+    try { await makeThumb(item); } catch (e) {}
+    resolve();
+    await yieldUI();
+  }
+  thumbRunning = false;
+}
+async function makeThumb(item) {
   const thumb = item.el.querySelector('.thumb');
+  let canvas = (item._canvas && item._canvas.width > 0) ? item._canvas : null, own = false;
   try {
-    const canvas = item._canvas || await renderFile(await getItemFile(item));
-    item._canvas = canvas;
+    if (!canvas) { canvas = await renderFile(await getItemFile(item)); own = true; }
     const url = await thumbUrl(canvas);
     if (url) {
+      item._thumbUrl = url;
       const img = document.createElement('img');
+      img.loading = 'lazy'; img.decoding = 'async';
       img.src = url;
       img.alt = item.name;
-      thumb.querySelector('.noimg').replaceWith(img);
+      const n = thumb.querySelector('.noimg');
+      if (n) n.replaceWith(img); else thumb.appendChild(img);
     }
   } catch (e) {
     const n = thumb.querySelector('.noimg');
     if (n) n.textContent = '无法预览（' + e.message + '）';
+  } finally {
+    if (own) releaseCanvas(canvas); // 自己渲染的用完即释放，绝不整批保留
   }
 }
 async function pumpOcr() {
@@ -1963,14 +2021,16 @@ async function pumpOcr() {
     };
     try {
       const data = await ocrItem(item);
-      await ensureThumb(item);
+      ensureThumb(item); // 缩略图走串行队列，不阻塞OCR
       item.el._fill(data);
     } catch (e) {
       console.warn(item.name, e);
-      await ensureThumb(item);
+      ensureThumb(item);
       item.el._fill({type:'unknown', fields:{name:''}, error:String(e.message || e)});
     }
+    releaseCanvas(item._canvas);
     item._canvas = null;
+    await yieldUI();
   }
   ocrProgressCb = null;
   // 全部识别完后再交叉校正一轮（同本机版）
@@ -2001,6 +2061,11 @@ async function pumpOcr() {
 }
 
 function setItems(list, label) {
+  for (const old of items) { // 回收上一批的缩略图与canvas，防泄漏累积
+    if (old._thumbUrl) URL.revokeObjectURL(old._thumbUrl);
+    releaseCanvas(old._canvas); old._canvas = null;
+  }
+  thumbQueue = [];
   items = list.slice().sort((a, b) => a.name.localeCompare(b.name));
   existingNames = new Set(items.map(i => i.name));
   grid.innerHTML = '';
@@ -2212,9 +2277,15 @@ $('btnAll').onclick = async () => {
     toast('已打包 ' + todo.length + ' 份改名副本');
   }
 };
-$('modal').onclick = () => $('modal').classList.remove('show');
+function closeModal() {
+  $('modal').classList.remove('show');
+  const mi = $('modalImg');
+  if (mi._ownUrl) { URL.revokeObjectURL(mi._ownUrl); mi._ownUrl = null; }
+  mi.removeAttribute('src');
+}
+$('modal').onclick = closeModal;
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') $('modal').classList.remove('show');
+  if (e.key === 'Escape') closeModal();
 });
 if (!window.showDirectoryPicker) {
   $('dirTip').textContent = '当前浏览器不支持文件夹原地重命名，重命名结果会打包为 ZIP 下载。如需原地重命名，请改用 Chrome / Edge。首次识别需下载 OCR 模型（约 16 MB），扫描件本身不上传。';
