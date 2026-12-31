@@ -308,6 +308,7 @@ input[type=text],select{min-height:40px;font-variant-numeric:tabular-nums}
       <input type="password" id="aiKey" placeholder="API Key（只保存在本浏览器）" spellcheck="false" autocomplete="off" style="flex:1 1 220px">
       <button id="btnAiTest">测试连接</button>
       <button id="btnAiRun" class="primary">AI 辅助生成</button>
+      <button id="btnAiForce">强制 AI 识别（除身份证外）</button>
     </div>
     <div class="tip">省 token 方式：不发图片，只发截断后的 OCR 关键行；只处理类型未知或字段不完整的扫描件，已识别好的不发；多份合并一次请求，输出限定为短 JSON；结果缓存，同一份不重复请求。发送前会自动遮蔽长证件号码。注意：OCR 文本（含姓名等）会发送到你填写的 API 服务商，Key 只存在本浏览器 localStorage。</div>
   </div>
@@ -2105,12 +2106,15 @@ $('btnAiTest').onclick = async () => {
     toast(e.message, 4200);
   }
 };
-async function runAiAssist(auto) {
+async function runAiAssist(auto, force) {
   const s = saveAiSettings();
   if (!s.base || !s.key || !s.model) return toast('请先在下方填写 API 地址、模型名和 Key');
   if (ocrRunning) return toast('正在 OCR 识别，请稍候');
-  const todo = items.filter(aiNeedy);
-  if (!todo.length) return toast('没有需要 AI 辅助的（都已识别完整，或已辅助过）');
+  const todo = force
+    ? items.filter(it => it.el && !it.el.classList.contains('done') && !it.named &&
+        ocrCache[it.name] && !['idcard', 'hkid'].includes(ocrCache[it.name].type))
+    : items.filter(aiNeedy);
+  if (!todo.length) return toast(force ? '没有可强制识别的（身份证类不参与）' : '没有需要 AI 辅助的（都已识别完整，或已辅助过）');
   const docs = todo.map((item, i) => {
     const c = ocrCache[item.name];
     return { i, guess: c.type, fields: c.fields || {}, ocr: aiSnippet(c.lines) };
@@ -2121,7 +2125,7 @@ async function runAiAssist(auto) {
     '根据每份ocr文本判断类型并提取字段,已有fields可信则保留。只输出JSON:{"r":[{"i":0,"t":"类型","f":{字段}}]}\n' +
     JSON.stringify(docs);
   const estTokens = Math.round(prompt.length * 0.7);
-  if (!auto && !confirm('将把 ' + todo.length + ' 份未识别/不完整的 OCR 文本（不含图片）发给 AI，预计约 ' + estTokens + ' tokens，继续？')) return;
+  if (!auto && !confirm('将把 ' + todo.length + ' 份' + (force ? '（除身份证外全部）' : '未识别/不完整的') + ' OCR 文本（不含图片）发给 AI，预计约 ' + estTokens + ' tokens，继续？')) return;
   const btn = $('btnAiRun');
   btn.disabled = true;
   $('aiStatus').textContent = 'AI 处理中…';
@@ -2171,7 +2175,8 @@ async function runAiAssist(auto) {
     btn.disabled = false;
   }
 }
-$('btnAiRun').onclick = () => runAiAssist(false);
+$('btnAiRun').onclick = () => runAiAssist(false, false);
+$('btnAiForce').onclick = () => runAiAssist(false, true);
 
 restoreLastFolder().catch(e => console.warn(e));
 })();
