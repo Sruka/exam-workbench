@@ -174,6 +174,7 @@ iframe.on{animation:none!important}
 <script>
 (function () {
   'use strict';
+  var TOOL_VER = '20261231b'; // 递增此号可强制所有工具 iframe 绕过浏览器缓存
   var TOOLS = [
     {id:'photo',     label:'口语照片重命名', title:'口语照片批量重命名', src:'tools/photo-rename.html'},
     {id:'checklist', label:'自查表填充',     title:'自查表批量填充工具', src:'tools/checklist.html'},
@@ -256,7 +257,7 @@ iframe.on{animation:none!important}
         loading.classList.remove('show');
         if (f.contentDocument) applyThemeToDoc(f.contentDocument, currentTheme);
       });
-      f.src = tool.src;
+      f.src = tool.src + '?v=' + TOOL_VER;
       frames[tool.id] = f;
       stage.appendChild(f);
     } else {
@@ -279,7 +280,7 @@ iframe.on{animation:none!important}
   });
 
   document.getElementById('btnOpen').addEventListener('click', function () {
-    if (current) window.open(current.src, '_blank');
+    if (current) window.open(current.src + '?v=' + TOOL_VER, '_blank');
   });
 
   var swBox = document.getElementById('swatches');
