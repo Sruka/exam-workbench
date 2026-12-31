@@ -214,6 +214,15 @@ function ensurePdfLib() {
    IndexedDB：记住上次选择的文件夹
    ============================================================ */
 const HANDLE_KEY = 'lastScanDir';
+const LAST_DIR_NAME_KEY = 'scan-namer-last-dir-name';
+let lastDirHandle = null;   // 上次使用的文件夹句柄（选择时从这里打开）
+function lastDirName() {
+  try { return localStorage.getItem(LAST_DIR_NAME_KEY) || ''; } catch (e) { return ''; }
+}
+function rememberDirName(name) {
+  if (!name) return;
+  try { localStorage.setItem(LAST_DIR_NAME_KEY, name); } catch (e) {}
+}
 function openIdb() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open('scan-namer', 1);
@@ -1653,14 +1662,26 @@ async function listFromDir(handle) {
 }
 async function loadFromDir(handle) {
   dirHandle = handle;
+  lastDirHandle = handle;
+  rememberDirName(handle.name);
   const list = await listFromDir(handle);
   setItems(list, '文件夹：' + handle.name + '（原地重命名）');
   if (!list.length) toast('该文件夹里没有扫描件（pdf/jpg/png/tif）');
 }
 async function pickFolder() {
   if (window.showDirectoryPicker) {
+    const start = lastDirHandle || dirHandle || null;
+    const opts = { id: 'scan-namer-folder', mode: 'readwrite' };
+    if (start) opts.startIn = start;   // 从上次使用的目录打开；没有上次记录则不指定
     try {
-      const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      let handle;
+      try {
+        handle = await window.showDirectoryPicker(opts);
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        // 上次句柄失效等 → 不带 startIn 再试一次
+        handle = await window.showDirectoryPicker({ id: 'scan-namer-folder', mode: 'readwrite' });
+      }
       await idbSet(HANDLE_KEY, handle);
       $('btnRestore').hidden = true;
       await loadFromDir(handle);
@@ -1678,19 +1699,31 @@ $('folderInput').addEventListener('change', e => {
     EXTS.includes(extOf(f.name)) && !f.name.startsWith('.') &&
     (!f.webkitRelativePath || f.webkitRelativePath.split('/').length <= 2));
   dirHandle = null;
+  const root = (e.target.files[0] && e.target.files[0].webkitRelativePath.split('/')[0]) || '';
+  if (root) rememberDirName(root);
   setItems(files.map(f => ({name: f.name, size: f.size, mtime: f.lastModified, handle: null, file: f})),
-    '已选择 ' + files.length + ' 份（当前浏览器将打包 ZIP 下载改名副本）');
+    (root ? '文件夹：' + root + '，' : '') + '已选择 ' + files.length + ' 份（当前浏览器将打包 ZIP 下载改名副本）');
   e.target.value = '';
 });
 async function restoreLastFolder() {
-  if (!window.showDirectoryPicker) return;
+  const showLastHint = () => {
+    const n = lastDirName();
+    if (n) {
+      $('folderPath').textContent = '未选择文件夹（上次：' + n + '）';
+      $('dirPath').textContent = '上次使用的文件夹：' + n + '（点「选择扫描件文件夹」将从上次目录打开）';
+    }
+  };
+  if (!window.showDirectoryPicker) { showLastHint(); return; }
   const handle = await idbGet(HANDLE_KEY);
-  if (!handle) return;
+  if (!handle) { showLastHint(); return; }
+  lastDirHandle = handle;
+  rememberDirName(handle.name);
   try {
     const perm = await handle.queryPermission({ mode: 'readwrite' });
     if (perm === 'granted') {
       await loadFromDir(handle);
     } else {
+      showLastHint();
       const btn = $('btnRestore');
       btn.hidden = false;
       btn.textContent = '继续使用上次的文件夹（' + handle.name + '）';

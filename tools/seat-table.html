@@ -838,5 +838,54 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   }).catch(() => {});
 }
 </script>
+
+<script>
+/* 记住上次选择的文件（普通文件选择框无法指定打开目录，浏览器会自行记住上次位置；
+   这里把上次文件名存 localStorage，打开时在未选择处显示为提示） */
+(function () {
+  'use strict';
+  var SLOTS = [['tplInput','tplName'],['pdfInput','pdfName']];
+  function key(id) { return 'tools-last-file:' + location.pathname.split('/').pop() + ':' + id; }
+  function clean(text) {
+    return String(text || '').replace(/^✅\s*/, '').split(' · ')[0].trim();
+  }
+  function isPlaceholder(text) {
+    return !text || /^(未选择|未导入|✅ 已使用内置|内置模板)/.test(text) || text.indexOf('上次') !== -1;
+  }
+  SLOTS.forEach(function (slot) {
+    var input = document.getElementById(slot[0]);
+    var label = document.getElementById(slot[1]);
+    if (!input || !label) return;
+    var last = '';
+    try { last = localStorage.getItem(key(slot[0])) || ''; } catch (e) {}
+    if (last) {
+      var cur = label.textContent.trim();
+      if (/^(未选择|未导入)/.test(cur)) label.textContent = cur + '（上次：' + last + '）';
+      else if (cur.indexOf('内置') !== -1) label.textContent = cur + '（上次选择：' + last + '）';
+    }
+    // 拖入文件不经过 input：监听标签变化记住文件名
+    new MutationObserver(function () {
+      var text = label.textContent.trim();
+      if (text.indexOf('内置') !== -1 && text.indexOf('上次') === -1) {
+        var prev = '';
+        try { prev = localStorage.getItem(key(slot[0])) || ''; } catch (e) {}
+        if (prev) label.textContent = text + '（上次选择：' + prev + '）';
+        return;
+      }
+      if (isPlaceholder(text)) return;
+      var name = clean(text);
+      if (name) { try { localStorage.setItem(key(slot[0]), name); } catch (e) {} }
+    }).observe(label, { childList: true, characterData: true, subtree: true });
+  });
+  // 点击选择：在主逻辑清空 input 之前（捕获阶段）记住文件名
+  document.addEventListener('change', function (e) {
+    var input = e.target;
+    if (!input || input.type !== 'file' || !input.files || !input.files[0]) return;
+    var known = SLOTS.some(function (s) { return s[0] === input.id; });
+    if (!known) return;
+    try { localStorage.setItem(key(input.id), input.files[0].name); } catch (err) {}
+  }, true);
+})();
+</script>
 </body>
 </html>
