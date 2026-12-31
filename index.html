@@ -16,7 +16,7 @@ body{color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei
 ::-webkit-scrollbar{height:8px;width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.glass{background:color-mix(in srgb,var(--card) 52%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
+.glass{background:color-mix(in srgb,var(--card) 52%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
 header{position:relative;border-radius:22px;padding:10px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;animation:fadeUp .3s var(--ease-out) both}
 header::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
 header>*{position:relative}
@@ -140,7 +140,7 @@ nav.d-no-anim .d-tab-indicator{transition:none}
 .swatch{transition:transform var(--d-dur-2) var(--d-ease-press),box-shadow var(--d-dur-2) var(--d-ease)}
 .swatch:active{transform:scale(.94)}
 .swatch.on{box-shadow:0 0 0 2px var(--card),0 0 0 4.5px var(--acc),inset 0 1px 2px rgba(255,255,255,.8),0 4px 10px -6px color-mix(in oklab,var(--acc) 60%,transparent)}
-@keyframes dStageIn{from{filter:blur(6px)}to{filter:blur(0)}}
+@keyframes dStageIn{from{opacity:.4}to{opacity:1}} /* 性能：全屏blur动画太贵，只用opacity */
 iframe.on{animation:dStageIn var(--d-dur-3) var(--d-ease) both}
 .loading{font-size:var(--d-meta);letter-spacing:.02em}
 .loading.show{animation:dTextSwap var(--d-dur-3) var(--d-ease) both}
