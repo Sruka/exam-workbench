@@ -144,6 +144,137 @@ if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
 number-flow{--number-flow-mask-height:.25em}
 @media(prefers-reduced-motion:reduce){.btn,.pill-btn,.primary{transition:none}}
 </style>
+<!-- design-layer:v1 -->
+<style data-design-layer>
+/* ===== design-layer v1 =====
+   BoardUI: semantic tokens + composite type scale + hairlines + stat tiles.
+   Bencho/Emil: tactile press, 120-180ms hover/tab (daily tool, near-imperceptible),
+   transform/opacity motion, named transition properties only, press from .97.
+   Transitions.dev/60fps: one motion scale, origin-aware reveal, blur text-swap,
+   success check, reduced-motion + hover gating shipped together.
+   HorizonX/Landdding/Inspora/Taste: monochrome chrome, colour only from theme
+   accent/content, scale-contrast hierarchy, whitespace, pill controls, restraint.
+   Chroma: accent tints derived perceptually via color-mix(in oklab, var(--acc) …).
+   affectUI: status/progress clarity. Liquid glass + paiban-theme untouched. */
+:root{
+  --d-hairline:color-mix(in oklab,var(--ink,#17302d) 10%,transparent);
+  --d-hairline-strong:color-mix(in oklab,var(--ink,#17302d) 16%,transparent);
+  --d-acc-soft:color-mix(in oklab,var(--acc) 10%,transparent);
+  --d-acc-soft-2:color-mix(in oklab,var(--acc) 16%,transparent);
+  --d-acc-border:color-mix(in oklab,var(--acc) 38%,transparent);
+  --d-focus:0 0 0 3px color-mix(in oklab,var(--acc) 26%,transparent);
+  --d-shadow:inset 0 1px 1px rgba(255,255,255,.55),0 14px 34px -22px rgba(20,50,45,.38),0 3px 10px -6px rgba(20,50,45,.16);
+  --d-shadow-btn:inset 0 1px 1px rgba(255,255,255,.65),0 4px 14px -8px rgba(20,50,45,.35);
+  --d-dur-1:120ms;--d-dur-2:160ms;--d-dur-3:180ms;
+  --d-ease:cubic-bezier(.22,1,.36,1);
+  --d-ease-press:cubic-bezier(.34,1.25,.64,1);
+  --d-meta:12.5px;
+}
+::selection{background:color-mix(in oklab,var(--acc) 26%,transparent);color:var(--ink,#17302d)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--ink,#17302d) 24%,transparent) transparent}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in oklab,var(--ink,#17302d) 22%,transparent);border-radius:999px;border:1px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in oklab,var(--ink,#17302d) 36%,transparent);background-clip:padding-box}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;box-shadow:var(--d-focus)}
+@keyframes dTextSwap{from{opacity:.35;filter:blur(4px);transform:translateY(2px)}to{opacity:1;filter:blur(0);transform:translateY(0)}}
+@keyframes dCheck{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+.d-swap{animation:dTextSwap var(--d-dur-3) var(--d-ease) both}
+@media(prefers-reduced-motion:reduce){
+  .d-swap,.status-bar.ok::before,.status.ok::before{animation:none!important}
+}
+
+/* type hierarchy: size+weight+leading+tracking move together */
+header h1,h1,.title{letter-spacing:-.01em;line-height:1.15;font-weight:700}
+header p,.path{font-size:var(--d-meta);line-height:1.65;letter-spacing:.01em}
+.card h2,.col-title{letter-spacing:-.01em;line-height:1.35;font-weight:650}
+.drop-title,.dropzone .t{letter-spacing:-.01em;line-height:1.4}
+.drop-hint,.dropzone .s,.hint,.file-name,.empty-tip,.note,.folder-path,.tip{font-size:var(--d-meta);line-height:1.6}
+/* glass chrome: softer semi-transparent shadow, hairline edge (glass kept) */
+.card,.folderbar,.glass{box-shadow:var(--d-shadow)!important;border-color:color-mix(in oklab,#fff 38%,transparent)!important}
+/* tactile controls: lift on hover (fine pointers only), press to .97 */
+.btn,.file-btn,.pill-btn,.nav-btn,button.primary,.tab{
+  transition:transform var(--d-dur-2) var(--d-ease-press),background-color var(--d-dur-1) var(--d-ease),border-color var(--d-dur-1) var(--d-ease),color var(--d-dur-1) var(--d-ease),box-shadow var(--d-dur-2) var(--d-ease),opacity var(--d-dur-1) var(--d-ease),filter var(--d-dur-1) var(--d-ease)}
+@media(hover:hover) and (pointer:fine){
+  .btn:hover:not(:disabled),.file-btn:hover,.pill-btn:hover,.nav-btn:hover,button.primary:hover:not(:disabled){
+    transform:translateY(-1px);box-shadow:var(--d-shadow-btn),0 8px 18px -12px color-mix(in oklab,var(--acc) 55%,transparent)}
+}
+.btn:active:not(:disabled),.file-btn:active,.pill-btn:active,.nav-btn:active,button.primary:active:not(:disabled),.tab:active{transform:translateY(0) scale(.97)}
+.btn:disabled,button:disabled{box-shadow:none}
+/* dropzones: dashed hairline-accent, dragover feedback + gentle scale */
+.dropzone,.drop-zone{
+  border:1.5px dashed var(--d-acc-border)!important;border-radius:18px!important;
+  transition:transform var(--d-dur-2) var(--d-ease),border-color var(--d-dur-1) var(--d-ease),background-color var(--d-dur-1) var(--d-ease),box-shadow var(--d-dur-2) var(--d-ease)}
+.dropzone.over,.drop-zone.over{
+  border-color:var(--acc)!important;background:var(--d-acc-soft-2)!important;
+  box-shadow:inset 0 0 0 1px var(--d-acc-border),0 10px 24px -18px color-mix(in oklab,var(--acc) 60%,transparent);transform:scale(1.01)}
+@media(hover:hover) and (pointer:fine){
+  .dropzone:hover,.drop-zone:hover{border-color:var(--acc)!important;background:var(--d-acc-soft)!important;transform:translateY(-1px)}
+  .dropzone:hover .big,.drop-zone:hover .drop-icon{transform:translateY(-2px)}
+}
+.dropzone.over:hover,.drop-zone.over:hover{transform:scale(1.01)}
+.dropzone .big,.drop-icon{transition:transform var(--d-dur-2) var(--d-ease)}
+.dropzone.loaded,.drop-zone.loaded,.dropzone.builtin{box-shadow:inset 0 0 0 1px color-mix(in oklab,#22c55e 32%,transparent)}
+.drop-file.ok,.file-name.ok{font-weight:650}
+/* inputs: hairline, accent focus ring derived in oklab */
+input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file]),select,textarea{
+  transition:border-color var(--d-dur-1) var(--d-ease),box-shadow var(--d-dur-1) var(--d-ease),background-color var(--d-dur-1) var(--d-ease)}
+input:focus,select:focus,textarea:focus{border-color:var(--acc)!important;box-shadow:var(--d-focus)!important}
+textarea{line-height:1.7;font-variant-numeric:tabular-nums}
+/* tables: data-dense but calm, tabular figures, sticky hairline header */
+table{font-variant-numeric:tabular-nums;line-height:1.55}
+.table-wrap{border:1px solid var(--d-hairline)!important;box-shadow:inset 0 1px 1px rgba(255,255,255,.45),0 6px 18px -14px rgba(20,50,45,.3)}
+thead th{padding:10px 12px;font-size:var(--d-meta);font-weight:650;letter-spacing:.02em;
+  color:var(--mute,#667b77)!important;border-bottom:1px solid var(--d-hairline-strong)!important;
+  box-shadow:0 8px 16px -14px rgba(20,50,45,.35)}
+tbody td{padding:8px 12px;border-bottom:1px solid var(--d-hairline)!important}
+tbody tr{transition:background-color var(--d-dur-1) var(--d-ease)}
+@media(hover:hover) and (pointer:fine){
+  tbody tr:hover{background:color-mix(in oklab,var(--ink,#17302d) 4%,transparent)!important}
+}
+.empty-tip{padding:48px 16px;font-size:var(--d-meta)}
+/* stat tiles + status clarity */
+.stats{gap:10px;font-variant-numeric:tabular-nums}
+.stats>span{background:color-mix(in oklab,var(--card,#fff) 38%,transparent);
+  border:1px solid var(--d-hairline);border-radius:14px;padding:8px 12px}
+.stats b{font-size:15px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.status,.status-bar{font-variant-numeric:tabular-nums;transition:color var(--d-dur-2) var(--d-ease),background-color var(--d-dur-2) var(--d-ease),border-color var(--d-dur-2) var(--d-ease)}
+.status-bar{line-height:1.65}
+.status-bar.ok::before,.status.ok::before{content:"✓";font-weight:700;flex:0 0 auto;animation:dCheck var(--d-dur-3) var(--d-ease) both}
+.status.ok::before{margin-right:6px}
+.badge{background:var(--d-acc-soft)!important;border:1px solid var(--d-acc-border)!important;font-variant-numeric:tabular-nums}
+.badge.gray{background:color-mix(in oklab,var(--card,#fff) 42%,transparent)!important;border-color:var(--d-hairline)!important}
+@media(prefers-reduced-motion:reduce){
+  .btn,.file-btn,.pill-btn,.nav-btn,button.primary,.tab,.dropzone,.drop-zone,.dropzone .big,.drop-icon,tbody tr,.status,.status-bar{transition:none!important}
+  .btn:hover,.file-btn:hover,.pill-btn:hover,.nav-btn:hover,.dropzone:hover,.drop-zone:hover,.dropzone.over,.drop-zone.over{transform:none!important}
+}
+@media print{.card,.folderbar,.glass{box-shadow:none!important}}
+
+/* photo-rename: same rhythm inside the iframe stage */
+.app{padding:10px 4px 56px}
+header{margin:8px 4px 16px;gap:14px}
+.card{padding:18px;margin-bottom:14px}
+.drop-inner{padding:30px 18px}
+.drop-title{font-size:15.5px;font-weight:650}
+.row{gap:10px}
+.folder-path{font-size:var(--d-meta)}
+.last-dir{margin-top:12px;padding-top:12px;border-top:1px solid var(--d-hairline);gap:10px;line-height:1.6}
+.last-dir code{padding:3px 10px;border:1px solid var(--d-hairline);font-variant-numeric:tabular-nums}
+.link-btn{text-underline-offset:3px;transition:color var(--d-dur-1) var(--d-ease),opacity var(--d-dur-1) var(--d-ease)}
+.link-btn:active:not(:disabled){opacity:.65}
+.main-grid{gap:16px}
+.col-title{font-size:13.5px;margin-bottom:10px}
+textarea{padding:12px 14px}
+.btn-row{gap:10px}
+.stats{margin-top:14px;padding-top:14px;border-top:1px solid var(--d-hairline)}
+.status-bar{padding:13px 16px;border-radius:18px}
+.drag-overlay{border-width:3px;background:var(--d-acc-soft-2);letter-spacing:.02em}
+.swatch{transition:transform var(--d-dur-2) var(--d-ease-press),box-shadow var(--d-dur-2) var(--d-ease)}
+@media(hover:hover) and (pointer:fine){.swatch:hover{transform:scale(1.12)}}
+.swatch:active{transform:scale(.94)}
+@media(max-width:700px){.card{padding:14px}.drop-inner{padding:24px 14px}}
+</style>
 </head>
 <body>
 <div class="drag-overlay" id="dragOverlay">松开鼠标 → 添加时间表 PDF / 图片 / 图片文件夹</div>
@@ -1145,6 +1276,25 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     });
   }).catch(() => {});
 }
+</script>
+<script data-design-layer>
+/* design-layer: status text-swap blur (throttled so per-file progress stays calm) */
+(function(){
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.status,.status-bar').forEach(function(el){
+    var last = 0, timer = null;
+    new MutationObserver(function(){
+      var now = Date.now();
+      if (now - last < 600) return;
+      last = now;
+      el.classList.remove('d-swap');
+      void el.offsetWidth;
+      el.classList.add('d-swap');
+      clearTimeout(timer);
+      timer = setTimeout(function(){ el.classList.remove('d-swap'); }, 220);
+    }).observe(el, {childList:true, characterData:true, subtree:true});
+  });
+})();
 </script>
 </body>
 </html>
