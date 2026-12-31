@@ -150,6 +150,13 @@ iframe.on{animation:dStageIn var(--d-dur-3) var(--d-ease) both}
   iframe.on,.loading.show{animation:none!important}
   .tab:hover,.iconbtn:hover,.swatch:hover{transform:none}
 }
+
+/* 滚动性能：外壳去掉 fixed 背景与玻璃模糊，iframe 切换无动画 */
+body{background-attachment:scroll!important;transition:none!important}
+.glass,button,.tab{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+header,main{animation:none!important}
+iframe.on{animation:none!important}
+*{transition:none!important}
 </style>
 </head>
 <body>
