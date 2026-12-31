@@ -1829,7 +1829,7 @@ async function pumpOcr() {
   $('btnAll').disabled = !items.length;
   try {
     const aiS = aiSettings();
-    if (aiS.base && aiS.key && aiS.model && items.some(aiNeedy))
+    if (aiS.base && aiS.key && aiS.model && items.some(aiAutoWanted))
       setTimeout(() => runAiAssist(true), 300);
   } catch (e) { /* AI 未配置则跳过 */ }
   $('ocrState').textContent = '识别完成';
@@ -2102,6 +2102,12 @@ function aiNeedy(item) {
     return !/^\d{4}\.\d{2}\.\d{2}$/.test(f.date || '');
   return !f.name || f.name.length < 2;
 }
+function aiAutoWanted(item) {
+  if (aiNeedy(item)) return true;
+  if (!item.el || item.el.classList.contains('done') || item.named) return false;
+  const c = ocrCache[item.name];
+  return !!(c && c.type === 'passport' && !c.aiDone);
+}
 function aiSnippet(lines) {
   const kw = /(姓名|考生号|日期|身份证|护照|确认单|座位|修改|Name|TestDate|PASSPORT|签字|香港|澳门|澳門|台胞|通行证)/i;
   const seen = new Set(), picked = [];
@@ -2153,7 +2159,7 @@ async function runAiAssist(auto, force) {
   const todo = force
     ? items.filter(it => it.el && !it.el.classList.contains('done') && !it.named &&
         ocrCache[it.name] && !['idcard', 'hkid', 'moid', 'twpermit'].includes(ocrCache[it.name].type))
-    : items.filter(aiNeedy);
+    : items.filter(auto ? aiAutoWanted : aiNeedy);
   if (!todo.length) return toast(force ? '没有可强制识别的（身份证类不参与）' : '没有需要 AI 辅助的（都已识别完整，或已辅助过）');
   const docs = todo.map((item, i) => {
     const c = ocrCache[item.name];
