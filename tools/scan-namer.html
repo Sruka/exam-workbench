@@ -287,6 +287,30 @@ input[type=text],select{min-height:40px;font-variant-numeric:tabular-nums}
   </div>
   <div id="grid" class="grid"></div>
   <div id="empty" class="empty">还没有扫描件<br>选择扫描件所在文件夹，或把文件拖到页面上</div>
+  <div class="folderbar glass" id="aiBar" style="margin-top:14px">
+    <div class="row">
+      <b style="font-size:15px">AI 辅助生成名称</b>
+      <span class="badge gray">仅处理未识别 / 不完整的</span>
+      <span class="folder-path" id="aiStatus"></span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <select id="aiPreset" style="flex:0 1 150px">
+        <option value="">自定义</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="qwen">通义千问</option>
+        <option value="openai">OpenAI</option>
+        <option value="gemini">Gemini</option>
+      </select>
+      <input type="text" id="aiBase" placeholder="API 地址，如 https://api.deepseek.com/v1" spellcheck="false" style="flex:2 1 220px">
+      <input type="text" id="aiModel" placeholder="模型名" spellcheck="false" style="flex:1 1 140px">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="password" id="aiKey" placeholder="API Key（只保存在本浏览器）" spellcheck="false" autocomplete="off" style="flex:1 1 220px">
+      <button id="btnAiTest">测试连接</button>
+      <button id="btnAiRun" class="primary">AI 辅助生成</button>
+    </div>
+    <div class="tip">省 token 方式：不发图片，只发截断后的 OCR 关键行；只处理类型未知或字段不完整的扫描件，已识别好的不发；多份合并一次请求，输出限定为短 JSON；结果缓存，同一份不重复请求。发送前会自动遮蔽长证件号码。注意：OCR 文本（含姓名等）会发送到你填写的 API 服务商，Key 只存在本浏览器 localStorage。</div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal"><img id="modalImg" alt=""></div>
@@ -1685,6 +1709,7 @@ async function ocrItem(item) {
   const data = {
     key, type,
     fields: await extractFields(type, lines, blocks, [canvas.width, canvas.height], makeRegionOcr(canvas)),
+    lines: lines.slice(0, 80),
     error: ''
   };
   ocrCache[item.name] = data;
@@ -1980,6 +2005,158 @@ document.addEventListener('keydown', e => {
 if (!window.showDirectoryPicker) {
   $('dirTip').textContent = '当前浏览器不支持文件夹原地重命名，重命名结果会打包为 ZIP 下载。如需原地重命名，请改用 Chrome / Edge。首次识别需下载 OCR 模型（约 16 MB），扫描件本身不上传。';
 }
+
+/* ============================================================
+   AI 辅助（OpenAI 兼容接口）：只发 OCR 关键行、只处理不完整的，
+   多份合并一次请求、短 JSON 输出、结果缓存 —— 尽量省 token
+   ============================================================ */
+const AI_KEY_STORE = 'scan-namer-ai-v1';
+const AI_PRESETS = {
+  deepseek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
+  qwen: ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-turbo'],
+  openai: ['https://api.openai.com/v1', 'gpt-4o-mini'],
+  gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.0-flash']
+};
+function aiSettings() {
+  try { return JSON.parse(localStorage.getItem(AI_KEY_STORE) || '{}'); } catch (e) { return {}; }
+}
+function saveAiSettings() {
+  const s = { base: $('aiBase').value.trim(), model: $('aiModel').value.trim(), key: $('aiKey').value.trim() };
+  try { localStorage.setItem(AI_KEY_STORE, JSON.stringify(s)); } catch (e) {}
+  return s;
+}
+(function initAiBar() {
+  const s = aiSettings();
+  if (s.base) $('aiBase').value = s.base;
+  if (s.model) $('aiModel').value = s.model;
+  if (s.key) $('aiKey').value = s.key;
+  $('aiPreset').onchange = e => {
+    const p = AI_PRESETS[e.target.value];
+    if (p) { $('aiBase').value = p[0]; $('aiModel').value = p[1]; saveAiSettings(); }
+  };
+  for (const id of ['aiBase', 'aiModel', 'aiKey'])
+    $(id).addEventListener('change', saveAiSettings);
+  // password 输入框套用文本框样式
+  $('aiKey').style.cssText += ';font:inherit;font-size:13.5px;min-height:38px;padding:0 14px;border-radius:999px;color:var(--ink);outline:none;background:color-mix(in srgb,var(--card) 45%,transparent);border:1px solid color-mix(in srgb,#fff 40%,transparent)';
+})();
+function aiNeedy(item) {
+  if (!item.el || item.el.classList.contains('done') || item.named) return false;
+  const c = ocrCache[item.name];
+  if (!c) return false;
+  if (c.aiDone) return false;
+  const f = c.fields || {};
+  if (c.type === 'unknown') return true;
+  if (c.type === 'abnormal') return !f.name || !f.candidate_no || f.candidate_no.length !== 6;
+  if (c.type === 'info_change' || c.type === 'seat') return !f.date;
+  return !f.name;
+}
+function aiSnippet(lines) {
+  const kw = /(姓名|考生号|日期|身份证|护照|确认单|座位|修改|Name|TestDate|PASSPORT|签字|香港)/i;
+  const seen = new Set(), picked = [];
+  const push = l => {
+    const t = String(l || '').trim();
+    if (t && !seen.has(t)) { seen.add(t); picked.push(t); }
+  };
+  (lines || []).filter(l => kw.test(l)).forEach(push);
+  (lines || []).forEach(push);
+  let text = picked.join(' | ');
+  // 遮蔽长证件号码（省隐私也省 token），保留考生号/日期等短数字
+  text = text.replace(/\d{12,}/g, m => m.slice(0, 4) + '****' + m.slice(-2));
+  return text.slice(0, 500);
+}
+async function aiFetch(path, opts) {
+  const s = saveAiSettings();
+  if (!s.base || !s.key) throw new Error('请先填写 API 地址和 Key');
+  const url = s.base.replace(/\/+$/, '') + path;
+  let r;
+  try {
+    r = await fetch(url, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.key, ...(opts && opts.headers || {}) }
+    });
+  } catch (e) {
+    throw new Error('请求失败（可能是该服务商不支持浏览器直连/CORS，或网络不通）');
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error('API 返回 ' + r.status + (t ? '：' + t.slice(0, 160) : ''));
+  }
+  return r.json();
+}
+$('btnAiTest').onclick = async () => {
+  $('aiStatus').textContent = '测试中…';
+  try {
+    await aiFetch('/models', { method: 'GET' });
+    $('aiStatus').textContent = '连接正常';
+    toast('AI 接口连接正常');
+  } catch (e) {
+    $('aiStatus').textContent = '';
+    toast(e.message, 4200);
+  }
+};
+$('btnAiRun').onclick = async () => {
+  const s = saveAiSettings();
+  if (!s.base || !s.key || !s.model) return toast('请先在下方填写 API 地址、模型名和 Key');
+  if (ocrRunning) return toast('正在 OCR 识别，请稍候');
+  const todo = items.filter(aiNeedy);
+  if (!todo.length) return toast('没有需要 AI 辅助的（都已识别完整，或已辅助过）');
+  const docs = todo.map((item, i) => {
+    const c = ocrCache[item.name];
+    return { i, guess: c.type, fields: c.fields || {}, ocr: aiSnippet(c.lines) };
+  });
+  const prompt =
+    '扫描件命名。类型与字段:idcard{name},hkid{name},passport{name},' +
+    'info_change{date:YYYY.MM.DD,cn:"中文姓名"或""},seat{date},abnormal{candidate_no:6位数字,name},unknown{name}。' +
+    '根据每份ocr文本判断类型并提取字段,已有fields可信则保留。只输出JSON:{"r":[{"i":0,"t":"类型","f":{字段}}]}\n' +
+    JSON.stringify(docs);
+  const estTokens = Math.round(prompt.length * 0.7);
+  if (!confirm('将把 ' + todo.length + ' 份未识别/不完整的 OCR 文本（不含图片）发给 AI，预计约 ' + estTokens + ' tokens，继续？')) return;
+  const btn = $('btnAiRun');
+  btn.disabled = true;
+  $('aiStatus').textContent = 'AI 处理中…';
+  try {
+    const data = await aiFetch('/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        model: s.model,
+        temperature: 0,
+        max_tokens: 80 * todo.length + 40,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+    const content = data.choices && data.choices[0] && data.choices[0].message
+      ? data.choices[0].message.content : '';
+    const m = String(content).match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('AI 返回格式无法解析');
+    const parsed = JSON.parse(m[0]);
+    let applied = 0;
+    for (const r of (parsed.r || [])) {
+      const item = todo[r.i];
+      if (!item || !ruleByKey(r.t)) continue;
+      const c = ocrCache[item.name];
+      const fields = { ...(c.fields || {}), ...(r.f || {}) };
+      c.type = r.t;
+      c.fields = fields;
+      c.aiDone = true;
+      item.el._fill({ type: r.t, fields, error: '' });
+      const h = document.createElement('div');
+      h.className = 'hint ok';
+      h.textContent = 'AI 辅助生成，请核对';
+      item.el.querySelector('.cbody').insertBefore(h, item.el._extra);
+      applied++;
+    }
+    saveCache();
+    const usage = data.usage ? ('，实际用量 ' + (data.usage.total_tokens || '?') + ' tokens') : '';
+    $('aiStatus').textContent = '已辅助 ' + applied + ' 份' + usage;
+    toast('AI 已辅助生成 ' + applied + ' 份，请逐份核对' + usage);
+  } catch (e) {
+    $('aiStatus').textContent = '';
+    toast('AI 辅助失败：' + e.message, 4500);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 restoreLastFolder().catch(e => console.warn(e));
 })();
 </script>
