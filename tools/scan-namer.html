@@ -72,6 +72,7 @@
   .target b{color:var(--acc);font-weight:600}
   .target.empty{opacity:.65;background:color-mix(in srgb,var(--card) 40%,transparent);border-color:color-mix(in srgb,#fff 40%,transparent)}
   .act{display:flex;gap:8px;margin-top:auto}
+  .act button.reocr{flex:0 0 auto}
   .act button{flex:1}
   .hint{font-size:11.5px;color:var(--warn)}
   .hint.ok{color:var(--ok)}
@@ -275,6 +276,7 @@ button:hover,button:active{transform:none!important;filter:none!important}
     </div>
     <div class="tools">
       <button id="btnRefresh" disabled>刷新</button>
+      <button id="btnReOcrAll" disabled title="清除当前这批的识别缓存，全部重新 OCR">重新识别全部</button>
       <button id="btnAll" class="primary" disabled>全部应用</button>
     </div>
   </header>
@@ -1909,7 +1911,12 @@ function buildCard(item) {
   btn.className = 'primary';
   btn.textContent = '重命名';
   btn.disabled = true;
-  act.appendChild(btn);
+  const reBtn = document.createElement('button');
+  reBtn.className = 'reocr';
+  reBtn.textContent = '重新识别';
+  reBtn.title = '清除这一份的识别缓存，重新 OCR';
+  reBtn.onclick = () => reOcrOne(item);
+  act.append(btn, reBtn);
   body.append(fname, rowType, fieldsBox, extra, target, act);
   el.append(thumb, body);
   el._badge = badge;
@@ -1993,7 +2000,15 @@ function buildCard(item) {
     }
     if (ocr && ocr.error) addHint('自动识别失败，请手动填写');
     if (f.corrected) addHint('已按当天证件（' + (f.ref_file || '证件') + '）校正姓名', true);
-    el._badge.innerHTML = ocr && !ocr.error ? '<span>✓ 已识别</span>' : '<span>! 需手动</span>';
+    const idLike = ['idcard','hkid','moid','twpermit'].includes(el._type);
+    const nameMissing = idLike && !(f.name || '').trim();
+    if (nameMissing) addHint('⚠ 姓名未识别，请点「重新识别」重试或手动填写');
+    if (!ocr || ocr.error || el._type === 'unknown')
+      el._badge.innerHTML = '<span>! 需手动</span>';
+    else if (nameMissing)
+      el._badge.innerHTML = '<span>! 姓名未识别</span>';
+    else
+      el._badge.innerHTML = '<span>✓ 已识别</span>';
     btn.disabled = !el._finalName;
     btn.textContent = '重命名';
     btn.onclick = () => el._doRename();
@@ -2203,6 +2218,35 @@ async function pumpOcr() {
   setTimeout(() => { if (!ocrRunning) $('ocrState').textContent = ''; }, 3500);
 }
 
+// 重新识别：清缓存重跑（解决旧缓存/旧版页面结果卡住无法重跑）
+function reOcrOne(item) {
+  delete ocrCache[item.name];
+  saveCache();
+  if (ocrQueue.includes(item)) { toast('已排队，将重新识别 ' + item.name); return; }
+  item.el._touched = false;
+  item.el.classList.remove('done');
+  item.el._badge.innerHTML = '<span class="spin"></span><span>等待识别</span>';
+  ocrQueue.push(item);
+  pumpOcr();
+}
+function reOcrAll() {
+  if (ocrRunning) return toast('正在识别，等这一轮跑完再重新识别全部');
+  const todo = items.filter(i => !i.named);
+  if (!todo.length) return toast('当前没有待处理的扫描件');
+  if (!confirm('清除当前 ' + todo.length + ' 份的识别缓存并全部重新识别？手动改过的字段会被覆盖。')) return;
+  for (const item of todo) {
+    delete ocrCache[item.name];
+    item.el._touched = false;
+    item.el.classList.remove('done');
+    item.el._badge.innerHTML = '<span class="spin"></span><span>等待识别</span>';
+    if (!ocrQueue.includes(item)) ocrQueue.push(item);
+  }
+  saveCache();
+  toast('已清除缓存，重新识别 ' + todo.length + ' 份');
+  pumpOcr();
+}
+$('btnReOcrAll').onclick = reOcrAll;
+
 function setItems(list, label) {
   for (const old of items) { // 回收上一批的缩略图与canvas，防泄漏累积
     if (old._thumbUrl) URL.revokeObjectURL(old._thumbUrl);
@@ -2237,6 +2281,7 @@ function setItems(list, label) {
   $('folderPath').textContent = label;
   $('dirPath').textContent = label;
   $('btnRefresh').disabled = false;
+  $('btnReOcrAll').disabled = !items.some(i => !i.named);
   $('btnAll').disabled = ocrRunning || !items.length;
   refreshCounts();
   applyFilter();
