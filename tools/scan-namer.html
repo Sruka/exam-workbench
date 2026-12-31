@@ -248,6 +248,21 @@ input[type=text],select{min-height:40px;font-variant-numeric:tabular-nums}
 .modal img{border-radius:16px;box-shadow:0 24px 60px -24px rgba(0,0,0,.65)}
 @media(prefers-reduced-motion:reduce){.card.done,.thumb img,.toast{transition:none!important}.thumb:hover img{transform:none}}
 @media(max-width:700px){.folderbar{padding:14px}.cbody{padding:14px}}
+
+/* 滚动性能（用户反馈仍卡）：扫描页是批量卡片页，滚动流畅优先于玻璃质感。
+   fixed 背景渐变滚动时整屏重绘、卡片阴影/滤镜/过渡、缩略图 hover 缩放全部关掉；
+   content-visibility + 固定 intrinsic size 防屏外卡片跳动。 */
+body{background-attachment:scroll!important;transition:none!important}
+header,.folderbar{animation:none!important}
+.glass,button,input[type=text],select,.cbadge{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.card{box-shadow:none!important;animation:none!important;transition:none!important;content-visibility:auto;contain-intrinsic-size:auto 540px;contain:layout style}
+.card.done{filter:none!important;transition:none!important}
+.card *{transition:none!important;animation:none!important}
+.card .spin{animation:sp .7s linear infinite!important}
+.thumb img{transition:none!important}
+.thumb:hover img{transform:none!important}
+button,input,select{box-shadow:none!important}
+button:hover,button:active{transform:none!important;filter:none!important}
 </style>
 </head>
 <body>
@@ -1003,6 +1018,51 @@ function geoCandidateNo(blocks) {
   }
   return digitsOnly(geoPick(blocks, '考生号', 'below', /[0-9oObBlIZzSs。]/), 4, 6);
 }
+
+// 推断人像面卡片区域（相对坐标 [x1,y1,x2,y2]）：A4 页上正反面两张小卡时，
+// 整页块包围盒会把国徽面也包进来（旧裁剪裁错面）。证号块在人像面底部，
+// 以它为锚：先按纵向间隔聚类取含证号的那簇，再按身份证宽高比 85.6:54 补全卡片框。
+function inferIdCardBox(blocks, size) {
+  if (!blocks || !blocks.length || !size) return null;
+  const W = size[0], H = size[1];
+  const rel = blocks.filter(b => b.x2 > b.x1 && b.y2 > b.y1);
+  if (!rel.length) return null;
+  const idBlock = rel.find(b => /公民身份号码|公民身份號碼/.test(b.text || '')) ||
+    rel.find(b => /[1-9][0-9OQDLIZSGB]{16}[0-9Xx]/.test((b.text || '').replace(/\s/g, '')));
+  if (!idBlock) return null;
+  // 纵向聚类：相邻块中心距超过阈值视为两张卡分界
+  const sorted = rel.slice().sort((a, b) => a.cy - b.cy);
+  const gapTh = Math.max(36, H * 0.055);
+  let cluster = [sorted[0]];
+  const clusters = [cluster];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].cy - sorted[i - 1].cy > gapTh) { cluster = []; clusters.push(cluster); }
+    cluster.push(sorted[i]);
+  }
+  const mine = clusters.find(c => c.includes(idBlock)) || [idBlock];
+  const bx1 = Math.min(...mine.map(b => b.x1)), bx2 = Math.max(...mine.map(b => b.x2));
+  const by1 = Math.min(...mine.map(b => b.y1)), by2 = Math.max(...mine.map(b => b.y2));
+  // 卡宽估计：文本簇宽约卡宽 88%；证号行（标签+号码）约卡宽 82%，只号码约 55%
+  const idW = idBlock.x2 - idBlock.x1;
+  const idHasLabel = /公民|身份/.test(idBlock.text || '');
+  let cardW = Math.max((bx2 - bx1) / 0.88, idW / (idHasLabel ? 0.82 : 0.58));
+  cardW = Math.min(cardW, W * 0.95);
+  const cardH = cardW / 1.586;
+  // 证号行底边距卡底约 7% 卡高；文本簇底同理，取更靠下者
+  let bottom = Math.max(idBlock.y2 + cardH * 0.07, by2 + cardH * 0.05);
+  let top = bottom - cardH;
+  if (top > by1 - cardH * 0.04) { top = by1 - cardH * 0.10; bottom = top + cardH; }
+  let left = Math.min(bx1 - cardW * 0.06, idBlock.x1 - cardW * (idHasLabel ? 0.09 : 0.30));
+  left = Math.max(0, Math.min(left, W - cardW));
+  top = Math.max(0, Math.min(top, H - cardH));
+  return [left / W, top / H, (left + cardW) / W, (top + cardH) / H];
+}
+// 人像面内姓名区（相对整页）：左上 2%~70% 宽、0~60% 高，含姓名/性别/民族/出生行
+function idNameBox(card) {
+  if (!card) return null;
+  const w = card[2] - card[0], h = card[3] - card[1];
+  return [card[0] + w * 0.01, card[1], card[0] + w * 0.72, card[1] + h * 0.62];
+}
 async function extractFields(docType, lines, blocks, size, regionOcr) {
   const flat = lines.join('\n').replace(/\s+/g, '');
   if (docType === 'idcard') {
@@ -1011,8 +1071,11 @@ async function extractFields(docType, lines, blocks, size, regionOcr) {
       const g = geoIdName(blocks);
       if (g) { name = g; how = 'geo'; }
     }
-    if (!name && regionOcr && blocks && blocks.length && size) {
-      // 整页 OCR 里姓名小字常整行丢失：按证件块包围盒裁左上姓名区放大二次 OCR（仅姓名为空时，一次）
+    if (!name && regionOcr && regionOcr.idName && blocks && blocks.length && size) {
+      // A4 上小卡：定位人像面→高倍率重渲染姓名区→OCR（见 makeRegionOcr.idName）
+      try { const rn = await regionOcr.idName(blocks, size); if (rn) { name = rn; how = 'card-hires'; } } catch (e) {}
+    }
+    if (!name && regionOcr && !regionOcr.idName && blocks && blocks.length && size) {
       try {
         const rel = blocks.filter(b => b.x2 > b.x1 && b.y2 > b.y1);
         if (rel.length) {
@@ -1373,7 +1436,7 @@ function cropCanvas(src, relBox, scale) {
   ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
   return c;
 }
-function makeRegionOcr(canvas) {
+function makeRegionOcr(canvas, file) {
   return {
     // 整行识别（跳过检测，同本机版 use_det=False）：原图 + 二值化两路投票
     async lineRec(box, scale) {
@@ -1416,6 +1479,35 @@ function makeRegionOcr(canvas) {
       cands.sort((a, b) => (counts.get(b.name) - counts.get(a.name)) || (b.score - a.score));
       return cands[0].name;
     },
+
+    // 身份证姓名：定位人像面卡片→按区域高倍率重渲染 PDF（源分辨率，非放大缩小图）→
+    // 裁姓名区 OCR；失败再试 ±4° 旋转与二值化。一次一张，canvas 用完即释放。
+    async idName(blocks, size) {
+      const card = inferIdCardBox(blocks, size);
+      const box = idNameBox(card);
+      if (!box) return '';
+      let crop = null;
+      try {
+        crop = file ? await renderFileRegion(file, box, 1250) : cropCanvas(canvas, box, 4);
+      } catch (e) { crop = cropCanvas(canvas, box, 4); }
+      const variants = [null, 4, -4, 'otsu'];
+      try {
+        for (const v of variants) {
+          let vc = crop, own = false;
+          if (v === 'otsu') { vc = otsuCanvas(crop); own = true; }
+          else if (v) { vc = rotateCanvas(crop, v); own = true; }
+          try {
+            const rb = await ocrCanvas(vc, { tessedit_pageseg_mode: '6' });
+            let [rn] = extractIdName(rb.map(b => b.text));
+            if (!rn) rn = geoIdName(rb);
+            if (rn) return rn;
+          } catch (e) { /* 单路失败试下一路 */ }
+          finally { if (own) releaseCanvas(vc); }
+          await yieldUI();
+        }
+        return '';
+      } finally { releaseCanvas(crop); }
+    },
     async region(box, scale) {
       const crop = cropCanvas(canvas, box, scale || 2);
       return ocrCanvas(crop, { tessedit_pageseg_mode: '6' });
@@ -1435,6 +1527,57 @@ const yieldUI = () => new Promise(r => setTimeout(r, 0));
 function extOf(name) {
   const i = name.lastIndexOf('.');
   return i < 0 ? '' : name.slice(i).toLowerCase();
+}
+
+function rotateCanvas(src, deg) {
+  const rad = deg * Math.PI / 180;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(Math.abs(src.width * Math.cos(rad)) + Math.abs(src.height * Math.sin(rad)));
+  c.height = Math.ceil(Math.abs(src.width * Math.sin(rad)) + Math.abs(src.height * Math.cos(rad)));
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(rad);
+  ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+// 按相对区域高倍率重渲染：PDF 直接以高 scale 渲染该区域（拿到源分辨率），
+// 图片从原图裁剪。targetW 为输出宽上限，一次一张防内存峰值。
+async function renderFileRegion(file, relBox, targetW) {
+  const ext = extOf(file.name);
+  const bw = Math.max(0.01, relBox[2] - relBox[0]), bh = Math.max(0.01, relBox[3] - relBox[1]);
+  if (ext === '.pdf') {
+    await ensurePdfLib();
+    const buf = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+    try {
+      const page = await pdf.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(8, targetW / (base.width * bw));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(viewport.width * bw));
+      canvas.height = Math.max(1, Math.round(viewport.height * bh));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport,
+        transform: [1, 0, 0, 1, -relBox[0] * viewport.width, -relBox[1] * viewport.height] }).promise;
+      return canvas;
+    } finally { try { await pdf.destroy(); } catch (e) {} }
+  }
+  const bmp = await createImageBitmap(file);
+  try {
+    const sx = Math.round(relBox[0] * bmp.width), sy = Math.round(relBox[1] * bmp.height);
+    const sw = Math.max(1, Math.round(bw * bmp.width)), sh = Math.max(1, Math.round(bh * bmp.height));
+    const outW = Math.min(targetW, Math.max(sw, Math.min(targetW, sw * 3)));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW; canvas.height = Math.max(1, Math.round(outW * sh / sw));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally { if (bmp.close) bmp.close(); }
 }
 async function renderFile(file) {
   const ext = extOf(file.name);
@@ -1473,12 +1616,12 @@ async function renderFile(file) {
 }
 function thumbUrl(canvas) {
   return new Promise(resolve => {
-    const scale = Math.min(1, 480 / canvas.width);
+    const scale = Math.min(1, 360 / canvas.width);
     const c = document.createElement('canvas');
     c.width = Math.round(canvas.width * scale);
     c.height = Math.round(canvas.height * scale);
     c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
-    c.toBlob(b => { releaseCanvas(c); resolve(b ? URL.createObjectURL(b) : ''); }, 'image/jpeg', 0.72);
+    c.toBlob(b => { releaseCanvas(c); resolve(b ? URL.createObjectURL(b) : ''); }, 'image/jpeg', 0.68);
   });
 }
 
@@ -1486,7 +1629,7 @@ function thumbUrl(canvas) {
    识别缓存（按文件名+大小+修改时间失效，同本机版）
    ============================================================ */
 // v3：身份证类型/姓名/证号提取修复后，旧缓存里的错误结果必须失效重识别
-const CACHE_KEY = 'scan-namer-cache-v4';
+const CACHE_KEY = 'scan-namer-cache-v5'; // v5: 人像面定位高倍率重渲染姓名区
 let ocrCache = {};
 try { ocrCache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch (e) { ocrCache = {}; }
 function fileKey(item) { return item.size + ':' + Math.floor(item.mtime / 1000); }
@@ -1952,7 +2095,7 @@ async function ocrItem(item) {
   }
   const data = {
     key, type,
-    fields: await extractFields(type, lines, blocks, [ocrCanvasUsed.width, ocrCanvasUsed.height], makeRegionOcr(ocrCanvasUsed)),
+    fields: await extractFields(type, lines, blocks, [ocrCanvasUsed.width, ocrCanvasUsed.height], makeRegionOcr(ocrCanvasUsed, ocrCanvasUsed === canvas ? file : null)),
     lines: lines.slice(0, 80),
     error: ''
   };
@@ -2469,7 +2612,7 @@ restoreLastFolder().catch(e => console.warn(e));
 </script>
 <script type="module">
 /* 动效层：Motion 卡片弹簧入场 + NumberFlow 统计数字滚动；CDN 失败静默回退原 CSS/纯文本 */
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+if (false) { /* 扫描页禁用 Motion/NumberFlow：批量卡片页滚动流畅优先 */
   import('https://esm.sh/motion@12.23.24').then(({animate, stagger}) => {
     const cards = document.querySelectorAll('.card, .wrap > .folderbar, .wrap > .tabs, .container');
     if (cards.length) animate(cards, {opacity: [0, 1], y: [10, 0]},
