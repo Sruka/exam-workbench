@@ -2015,7 +2015,7 @@ const AI_PRESETS = {
   deepseek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
   qwen: ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-turbo'],
   openai: ['https://api.openai.com/v1', 'gpt-4o-mini'],
-  gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.0-flash']
+  gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.5-flash-lite']
 };
 function aiSettings() {
   try { return JSON.parse(localStorage.getItem(AI_KEY_STORE) || '{}'); } catch (e) { return {}; }
