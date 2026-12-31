@@ -1106,18 +1106,28 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   const nums = document.querySelectorAll('.stats b');
   if (nums.length) import('https://esm.sh/number-flow@0.5.10').then(() => {
     nums.forEach(b => {
-      let flow = null, busy = false, last = null;
+      let flow = null, last = null;
+      const obs = new MutationObserver(muts => {
+        /* 只响应应用直接写 <b> 的纯文本；忽略 number-flow 内部数字条的变动，
+           否则会把自己渲染出的数字串当成新值反复 update 直至页面卡死 */
+        if (!muts.some(m => m.target === b || (m.target.parentNode === b && m.target.nodeType === 3))) return;
+        render();
+      });
       const render = () => {
-        if (busy) return;
-        const n = parseInt(b.textContent, 10);
-        if (Number.isNaN(n) || (n === last && flow && b.contains(flow))) return;
+        if (flow && b.contains(flow) && b.childNodes.length === 1) return; /* 已是 flow，内部变动不处理 */
+        const text = b.textContent.trim();
+        if (!/^-?\d+$/.test(text)) return;
+        const n = parseInt(text, 10);
+        if (n === last && flow && b.contains(flow)) return;
         last = n;
-        busy = true;
-        if (!flow || !b.contains(flow)) { flow = document.createElement('number-flow'); b.textContent = ''; b.appendChild(flow); }
+        obs.disconnect();
+        flow = document.createElement('number-flow');
+        b.textContent = '';
+        b.appendChild(flow);
         flow.update(n);
-        busy = false;
+        obs.observe(b, {childList: true, characterData: true, subtree: true});
       };
-      new MutationObserver(render).observe(b, {childList: true, characterData: true, subtree: true});
+      obs.observe(b, {childList: true, characterData: true, subtree: true});
       render();
     });
   }).catch(() => {});
