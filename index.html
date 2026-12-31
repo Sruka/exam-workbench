@@ -336,11 +336,13 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     ind.style.top = on.offsetTop + 'px';
     ind.style.height = on.offsetHeight + 'px';
     ind.style.transform = 'translateX(' + on.offsetLeft + 'px) scaleX(' + (on.offsetWidth / 100) + ')';
-    nav.classList.add('has-indicator');
+    if (!nav.classList.contains('has-indicator')) nav.classList.add('has-indicator');
     if (!animate) requestAnimationFrame(function(){ nav.classList.remove('d-no-anim'); });
   }
-  new MutationObserver(function(){ move(true); })
-    .observe(nav, {attributes:true, attributeFilter:['class'], subtree:true});
+  new MutationObserver(function(muts){
+    if (!muts.some(function(m){ return m.target !== nav; })) return; /* 忽略自己写 nav class */
+    move(true);
+  }).observe(nav, {attributes:true, attributeFilter:['class'], subtree:true});
   window.addEventListener('resize', function(){ move(false); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ move(false); });
   move(false);
