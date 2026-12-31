@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>考场工作台</title>
 <style>
-:root{color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.4,.64,1);color-scheme:light;--bg:#e6ecea;--card:#fff;--ink:#17302d;--mute:#667b77;--line:#c9d5d2;--acc-light:#0f766e;--acc-dark:#2dd4bf;--acc:var(--acc-light);--lg-fill:#0f766e;--grad-light:linear-gradient(135deg,#c4ddd6 0%,#dcebe4 40%,#e9ede6 75%,#eef0ea 100%);--grad-dark:linear-gradient(135deg,#12211f 0%,#182b28 45%,#1e2a2c 80%,#212b2b 100%)}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101817;--card:#192322;--ink:#e3efec;--mute:#8fa5a1;--line:#2f403d;--acc:var(--acc-dark)}}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
@@ -17,7 +17,7 @@ body{color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .glass{background:color-mix(in srgb,var(--card) 52%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,#fff 45%,transparent);box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 8px 28px -12px rgba(20,50,45,.28)}
-header{position:relative;border-radius:22px;padding:10px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;animation:fadeUp .3s ease both}
+header{position:relative;border-radius:22px;padding:10px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;animation:fadeUp .3s var(--ease-out) both}
 header::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 42%)}
 header>*{position:relative}
 h1{font-size:20px;letter-spacing:.02em;white-space:nowrap}
@@ -27,9 +27,9 @@ nav::-webkit-scrollbar{display:none}
 background:color-mix(in srgb,var(--card) 45%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
 border:1px solid color-mix(in srgb,#fff 40%,transparent);
 box-shadow:inset 0 1px 1px rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.15),0 3px 10px rgba(20,50,45,.10);
-transition:border-color .15s,background .15s,color .15s,transform .1s}
+transition:border-color .15s,background .2s var(--ease-out),color .15s,transform .18s var(--ease-spring)}
 .tab:hover{border-color:var(--acc);color:var(--acc)}
-.tab:active{transform:scale(.98)}
+.tab:active{transform:scale(.95)}
 .tab.on{background:var(--acc);border-color:transparent;color:#fff;font-weight:700}
 .tab.on:hover{color:#fff;filter:brightness(1.07)}
 .actions{display:flex;gap:8px;align-items:center}
@@ -45,7 +45,7 @@ input.swatch{appearance:none;-webkit-appearance:none;background:conic-gradient(#
 input.swatch::-webkit-color-swatch-wrapper{padding:0}
 input.swatch::-webkit-color-swatch{border:0;border-radius:50%;opacity:0}
 input.swatch::-moz-color-swatch{border:0;border-radius:50%;opacity:0}
-main{flex:1;min-height:0;position:relative;border-radius:22px;overflow:hidden;animation:fadeUp .35s ease both}
+main{flex:1;min-height:0;position:relative;border-radius:22px;overflow:hidden;animation:fadeUp .35s var(--ease-out) both}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:transparent}
 iframe.on{display:block}
 .loading{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--mute);font-size:14px;pointer-events:none}
@@ -63,6 +63,14 @@ if(t.gradLight)r.setProperty('--grad-light',t.gradLight);
 if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
 }catch(e){}})();
 </script>
+<style>
+/* 动效层：Bézier Easing 曲线 + Animate UI 按钮回弹手感 */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.4,.64,1)}
+.btn,.pill-btn,.primary{transition:transform .18s var(--ease-spring),background-color .2s var(--ease-out),border-color .15s,color .15s,filter .15s}
+.btn:active:not(:disabled),.pill-btn:active,.primary:active:not(:disabled){transform:scale(.95)}
+number-flow{--number-flow-mask-height:.25em}
+@media(prefers-reduced-motion:reduce){.btn,.pill-btn,.primary{transition:none}}
+</style>
 </head>
 <body>
 <header class="glass">
@@ -216,6 +224,21 @@ if(t.gradDark)r.setProperty('--grad-dark',t.gradDark);
   }
   activate(start, true);
 })();
+</script>
+<script type="module">
+/* 动效层：Motion tab 切换弹簧过渡；CDN 失败静默回退原 CSS */
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  import('https://esm.sh/motion@12.23.24').then(({animate}) => {
+    animate('header, main', {opacity: [0, 1], y: [8, 0]}, {type: 'spring', stiffness: 320, damping: 30});
+    new MutationObserver(muts => {
+      muts.forEach(m => {
+        const f = m.target;
+        if (f.tagName === 'IFRAME' && f.classList.contains('on'))
+          animate(f, {opacity: [0, 1], x: [14, 0]}, {type: 'spring', stiffness: 300, damping: 32});
+      });
+    }).observe(document.getElementById('stage'), {attributes: true, attributeFilter: ['class'], subtree: true});
+  }).catch(() => {});
+}
 </script>
 </body>
 </html>
