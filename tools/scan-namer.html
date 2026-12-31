@@ -275,6 +275,7 @@ input[type=text],select{min-height:40px;font-variant-numeric:tabular-nums}
   <div class="tabs" id="tabs">
     <button class="tab active" data-g="all">全部 <b id="nAll">0</b></button>
     <button class="tab" data-g="idcard">身份证 <b id="nIdcard">0</b></button>
+    <button class="tab" data-g="hmt">港澳台证件 <b id="nHmt">0</b></button>
     <button class="tab" data-g="other_doc">其他证件 <b id="nDoc">0</b></button>
     <button class="tab" data-g="abnormal">异常 <b id="nAbn">0</b></button>
     <button class="tab" data-g="other">其他 <b id="nOther">0</b></button>
@@ -533,6 +534,20 @@ function findHkidNo(lines) {
   m = text.match(/([A-Z]{1,2}\d{6})/);
   return m ? m[1] : '';
 }
+function findMoidNo(lines) {
+  const text = lines.map(l => l.replace(/ /g, '')).join('');
+  let m = text.match(/(\d{7}\([0-9]\))/);
+  if (m) return m[1];
+  m = text.match(/(?<![0-9])([157]\d{7})(?![0-9])/);
+  return m ? m[1] : '';
+}
+function findTwNo(lines) {
+  for (const line of lines) {
+    const m = line.replace(/ /g, '').match(/(?:证号|證號|号码|號碼|No\.?)?[:：]?([0-9]{8})(?![0-9])/i);
+    if (m && !/^(19|20)\d{6}$/.test(m[1])) return m[1];
+  }
+  return '';
+}
 const PASS_BAD = new Set(('REPUBLIK REPUBLIC INDONESIA PASPOR PASSPORT SPORT IDN IDM SOEKARNO HATTA ' +
   'GUANGDONG CHINA PRC MPS SURNAME GIVEN EXIT ENTRY DATE PLACE ISSUE BIRTH NAMA LENGKAP FULL NAME ' +
   'JENIS TYPE KODE NEGARA COUNTRY CODE KEWARGANEGARAAN NATIONALITY TGL LAHIR KELAMIN SEX TEMPAT ' +
@@ -772,14 +787,22 @@ const RULES = [
   {key:'passport', group:'other_doc', label:'护照',
    fields:[{k:'name', label:'姓名', ph:'护照姓名'}, {k:'passport_no', label:'护照号', ph:'护照号'}],
    template:'{name}护照'},
-  {key:'hkid', group:'other_doc', label:'香港身份证',
+  {key:'hkid', group:'hmt', label:'香港身份证',
    fields:[{k:'name', label:'姓名', ph:'姓名'}, {k:'hkid_no', label:'身份证号', ph:'身份证号'}],
    template:'{name}香港身份证'},
+  {key:'moid', group:'hmt', label:'澳门身份证',
+   fields:[{k:'name', label:'姓名', ph:'姓名'}, {k:'moid_no', label:'身份证号', ph:'身份证号'}],
+   template:'{name}澳门身份证'},
+  {key:'twpermit', group:'hmt', label:'台胞证',
+   fields:[{k:'name', label:'姓名', ph:'姓名'}, {k:'tw_no', label:'台胞证号', ph:'台胞证号'}],
+   template:'{name}台胞证'},
   {key:'unknown', group:'other', label:'其他／手动命名',
    fields:[{k:'name', label:'文件名', ph:'请输入名称'}], template:'{name}'}
 ];
 function detectType(lines) {
   const flat = lines.join('\n').replace(/\s+/g, '');
+  if (/(台胞证|台湾居民来往大陆通行证|臺灣居民來往大陸通行證|TAIWAN.{0,30}(TRAVEL|PERMIT))/i.test(flat)) return 'twpermit';
+  if (/(澳[门門].{0,10}身份[证證]|MACAU.{0,25}IDENTITY|澳[门門]特[别別]行政[区區].{0,15}居民)/i.test(flat)) return 'moid';
   if (flat.includes('居民身份证') || flat.includes('公民身份号码')) return 'idcard';
   if (flat.includes('异常情况确认单')) return 'abnormal';
   if (/(香港.{0,8}身份證|香港.{0,8}身份证|HONGKONG.{0,20}IDENTITY|永久性居民)/i.test(flat)) return 'hkid';
@@ -890,6 +913,10 @@ async function extractFields(docType, lines, blocks, size, regionOcr) {
     return {name: findPassportName(lines), passport_no: findPassportNo(lines)};
   if (docType === 'hkid')
     return {name: findCnName(lines), hkid_no: findHkidNo(lines)};
+  if (docType === 'moid')
+    return {name: extractIdName(lines)[0] || findCnName(lines), moid_no: findMoidNo(lines)};
+  if (docType === 'twpermit')
+    return {name: extractIdName(lines)[0] || findCnName(lines), tw_no: findTwNo(lines)};
   return {name: ''};
 }
 // === RULES END ===
@@ -1312,9 +1339,9 @@ function saveCache() {
 }
 function guessGroup(fn) {
   const stem = fn.slice(0, fn.length - extOf(fn).length);
-  if (stem.includes('香港')) return 'other_doc';
+  if (['香港','澳门','澳門','台胞'].some(k => stem.includes(k))) return 'hmt';
   if (stem.includes('身份证')) return 'idcard';
-  if (['护照','通行证','签证','回乡证','台胞证'].some(k => stem.includes(k))) return 'other_doc';
+  if (['护照','通行证','签证','回乡证'].some(k => stem.includes(k))) return 'other_doc';
   if (['确认单','异常','情况说明'].some(k => stem.includes(k))) return 'abnormal';
   return 'other';
 }
@@ -1336,7 +1363,7 @@ function refNames(items, sameDate) {
   const refs = [], seen = new Set();
   for (const it of items) {
     const c = ocrCache[it.name];
-    if (!c || !['idcard','passport','hkid'].includes(c.type)) continue;
+    if (!c || !['idcard','passport','hkid','moid','twpermit'].includes(c.type)) continue;
     const nm = c.fields && c.fields.name;
     if (!nm) continue;
     if (sameDate && fileDate(it.name) !== sameDate) continue;
@@ -1690,7 +1717,7 @@ function refreshCounts() {
   $('fileCount').className = 'badge' + (items.length ? '' : ' gray');
 }
 function applyFilter() {
-  const counts = {all:0, idcard:0, other_doc:0, abnormal:0, other:0};
+  const counts = {all:0, idcard:0, hmt:0, other_doc:0, abnormal:0, other:0};
   grid.querySelectorAll('.card').forEach(el => {
     const g = el.dataset.group || 'other';
     counts.all++;
@@ -1699,6 +1726,7 @@ function applyFilter() {
   });
   $('nAll').textContent = counts.all;
   $('nIdcard').textContent = counts.idcard;
+  $('nHmt').textContent = counts.hmt;
   $('nDoc').textContent = counts.other_doc;
   $('nAbn').textContent = counts.abnormal;
   $('nOther').textContent = counts.other;
@@ -2075,7 +2103,7 @@ function aiNeedy(item) {
   return !f.name || f.name.length < 2;
 }
 function aiSnippet(lines) {
-  const kw = /(姓名|考生号|日期|身份证|护照|确认单|座位|修改|Name|TestDate|PASSPORT|签字|香港)/i;
+  const kw = /(姓名|考生号|日期|身份证|护照|确认单|座位|修改|Name|TestDate|PASSPORT|签字|香港|澳门|澳門|台胞|通行证)/i;
   const seen = new Set(), picked = [];
   const push = l => {
     const t = String(l || '').trim();
@@ -2124,7 +2152,7 @@ async function runAiAssist(auto, force) {
   if (ocrRunning) return toast('正在 OCR 识别，请稍候');
   const todo = force
     ? items.filter(it => it.el && !it.el.classList.contains('done') && !it.named &&
-        ocrCache[it.name] && !['idcard', 'hkid'].includes(ocrCache[it.name].type))
+        ocrCache[it.name] && !['idcard', 'hkid', 'moid', 'twpermit'].includes(ocrCache[it.name].type))
     : items.filter(aiNeedy);
   if (!todo.length) return toast(force ? '没有可强制识别的（身份证类不参与）' : '没有需要 AI 辅助的（都已识别完整，或已辅助过）');
   const docs = todo.map((item, i) => {
@@ -2132,7 +2160,7 @@ async function runAiAssist(auto, force) {
     return { i, guess: c.type, fields: c.fields || {}, ocr: aiSnippet(c.lines) };
   });
   const prompt =
-    '扫描件命名。类型与字段:idcard{name},hkid{name},passport{name},' +
+    '扫描件命名。类型与字段:idcard{name},hkid{name},moid{name},twpermit{name},passport{name},' +
     'info_change{date:YYYY.MM.DD,cn:"中文姓名"或""},seat{date},abnormal{candidate_no:6位数字且一定以5开头,name},unknown{name}。考生号若不是5开头必是识别错误,请从ocr文本重新找5开头的6位数字。' +
     '根据每份ocr文本判断类型并提取字段,已有fields可信则保留。只输出JSON:{"r":[{"i":0,"t":"类型","f":{字段}}]}\n' +
     JSON.stringify(docs);
