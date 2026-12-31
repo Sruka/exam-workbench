@@ -1322,6 +1322,16 @@ function fileDate(fn) {
   const m = (fn || '').match(/^SKM[_-]?C\d+i(\d{6})/i);
   return m ? m[1] : '';
 }
+function scanDateStr(fn) {
+  const d = fileDate(fn);
+  return d ? '20' + d.slice(0, 2) + '.' + d.slice(2, 4) + '.' + d.slice(4, 6) : '';
+}
+// 考生信息修改记录表日期优先当天（扫描日期）
+function fixInfoDate(item, data) {
+  if (!data || data.type !== 'info_change' || !data.fields) return;
+  const sd = scanDateStr(item.name);
+  if (sd) data.fields.date = sd;
+}
 function refNames(items, sameDate) {
   const refs = [], seen = new Set();
   for (const it of items) {
@@ -1704,7 +1714,7 @@ document.querySelectorAll('.tab').forEach(b => {
 async function ocrItem(item) {
   const key = fileKey(item);
   const cached = ocrCache[item.name];
-  if (cached && cached.key === key) return cached;
+  if (cached && cached.key === key) { fixInfoDate(item, cached); return cached; }
   const file = await getItemFile(item);
   const canvas = await renderFile(file);
   item._canvas = canvas;
@@ -1717,6 +1727,7 @@ async function ocrItem(item) {
     lines: lines.slice(0, 80),
     error: ''
   };
+  fixInfoDate(item, data);
   ocrCache[item.name] = data;
   try {
     const d0 = fileDate(item.name);
@@ -1814,6 +1825,7 @@ function setItems(list, label) {
     } else {
       const cached = ocrCache[item.name];
       if (cached && cached.key === fileKey(item)) {
+        fixInfoDate(item, cached);
         el._fill(cached);
         ensureThumb(item);
       } else {
@@ -2152,6 +2164,7 @@ async function runAiAssist(auto, force) {
       const fields = { ...(c.fields || {}), ...(r.f || {}) };
       c.type = r.t;
       c.fields = fields;
+      fixInfoDate(item, c);
       const stillNeedy = r.t === 'unknown' ||
         (r.t === 'abnormal' && (!fields.name || !/^5\d{5}$/.test(fields.candidate_no || ''))) ||
         ((r.t === 'info_change' || r.t === 'seat') && !fields.date) ||
